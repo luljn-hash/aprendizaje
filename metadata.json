@@ -1,0 +1,6 @@
+{
+  "name": "Mi Inventario de Aprendizaje",
+  "description": "Un espacio calmado para personas con TDAH: registra lo que aprendes, frena impulsos con sala de espera de 7 días y repasa lo aprendido.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

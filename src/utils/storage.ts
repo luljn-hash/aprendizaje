@@ -1,0 +1,40 @@
+import { type AppData } from '../types';
+import { buildSeedData } from '../data/seedData';
+
+const STORAGE_KEY = 'mi_inventario_aprendizaje_v1';
+
+export function loadAppData(): AppData {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      const seed = buildSeedData();
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
+      return seed;
+    }
+    const parsed = JSON.parse(raw) as Partial<AppData>;
+    const seed = buildSeedData();
+    return {
+      items: Array.isArray(parsed.items) ? parsed.items : seed.items,
+      routes: Array.isArray(parsed.routes) ? parsed.routes : seed.routes,
+      settings: {
+        activeLimit: parsed.settings?.activeLimit ?? seed.settings.activeLimit,
+        theme: parsed.settings?.theme ?? 'dark',
+        notificationsEnabled: parsed.settings?.notificationsEnabled ?? false,
+        lastWeeklyReviewDate: parsed.settings?.lastWeeklyReviewDate,
+        activeDates: Array.isArray(parsed.settings?.activeDates)
+          ? parsed.settings.activeDates
+          : seed.settings.activeDates,
+      },
+    };
+  } catch {
+    return buildSeedData();
+  }
+}
+
+export function saveAppData(data: AppData): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch {
+    // Storage quota or private mode fallback
+  }
+}

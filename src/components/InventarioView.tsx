@@ -1,0 +1,271 @@
+import { useMemo, useState } from 'react';
+import { ChevronRight, Search, Upload } from 'lucide-react';
+import {
+  ITEM_STATUSES,
+  ITEM_TYPES,
+  type ItemStatus,
+  type ItemType,
+  type LearningItem,
+} from '../types';
+import { formatShortDateEs, getWaitingDaysLeft } from '../utils/spacedRepetition';
+
+interface InventarioViewProps {
+  items: LearningItem[];
+  today: string;
+  onOpenDetail: (item: LearningItem) => void;
+  onOpenBulkImport: () => void;
+  onRequestActivate: (item: LearningItem) => void;
+}
+
+type ShelfFilter = 'todo' | 'estanteria' | 'activos' | 'aprendidos';
+
+const STATUS_LABEL: Record<ItemStatus, string> = {
+  sala_espera: 'Sala de espera',
+  activo: 'Activo',
+  pausado: 'Pausado',
+  terminado: 'En repaso',
+  dominado: 'Dominado',
+};
+
+const TYPE_LABEL: Record<ItemType, string> = {
+  libro: 'Libro',
+  poema: 'Poema',
+  idioma: 'Idioma',
+  danza: 'Danza',
+  cuerpo: 'Cuerpo',
+  otro: 'Otro',
+};
+
+export function InventarioView({
+  items,
+  today,
+  onOpenDetail,
+  onOpenBulkImport,
+  onRequestActivate,
+}: InventarioViewProps) {
+  const [shelf, setShelf] = useState<ShelfFilter>('todo');
+  const [query, setQuery] = useState('');
+  const [areaFilter, setAreaFilter] = useState('todas');
+  const [typeFilter, setTypeFilter] = useState('todos');
+  const [statusFilter, setStatusFilter] = useState('todos');
+
+  const areas = useMemo(() => {
+    return Array.from(new Set(items.map((i) => i.area))).sort((a, b) => a.localeCompare(b, 'es'));
+  }, [items]);
+
+  const counts = useMemo(() => {
+    return {
+      todo: items.length,
+      activos: items.filter((i) => i.status === 'activo').length,
+      estanteria: items.filter((i) => i.status === 'pausado').length,
+      aprendidos: items.filter((i) => i.status === 'terminado' || i.status === 'dominado').length,
+    };
+  }, [items]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return items
+      .filter((item) => {
+        if (shelf === 'activos' && item.status !== 'activo') return false;
+        if (shelf === 'estanteria' && item.status !== 'pausado') return false;
+        if (shelf === 'aprendidos' && item.status !== 'terminado' && item.status !== 'dominado') {
+          return false;
+        }
+        if (shelf === 'todo' && statusFilter !== 'todos' && item.status !== statusFilter) {
+          return false;
+        }
+        if (areaFilter !== 'todas' && item.area !== areaFilter) return false;
+        if (typeFilter !== 'todos' && item.type !== typeFilter) return false;
+        if (q) {
+          const hay = `${item.title} ${item.area} ${item.notes} ${item.nextStep}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => a.title.localeCompare(b.title, 'es'));
+  }, [items, shelf, statusFilter, areaFilter, typeFilter, query]);
+
+  return (
+    <div className="mx-auto w-full max-w-5xl space-y-6 pb-8">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="font-display text-3xl font-medium tracking-tight">Inventario</h1>
+          <p className="mt-1 text-base text-[#5A6270] dark:text-[#9CA3AF]">
+            Todo lo que empezaste, pausaste y aprendiste en un solo lugar.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={onOpenBulkImport}
+          className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#D4D9E1] bg-white px-4 text-sm font-medium transition-colors hover:bg-black/5 whitespace-nowrap shrink-0 dark:border-[#2D3340] dark:bg-[#161920] dark:hover:bg-white/5"
+        >
+          <Upload className="h-4 w-4" />
+          Importar lista
+        </button>
+      </div>
+
+      {/* Segmented tabs */}
+      <div className="flex items-center gap-1 overflow-x-auto rounded-xl border border-[#E4E7EC] bg-[#ECEEF1] p-1 dark:border-[#252A35] dark:bg-[#161920]">
+        {(
+          [
+            ['todo', `Todo (${counts.todo})`],
+            ['activos', `Activos (${counts.activos})`],
+            ['estanteria', `Estantería (${counts.estanteria})`],
+            ['aprendidos', `Aprendidos (${counts.aprendidos})`],
+          ] as [ShelfFilter, string][]
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => {
+              setShelf(key);
+              if (key !== 'todo') setStatusFilter('todos');
+            }}
+            className={`min-h-[40px] flex-1 rounded-lg px-3 text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
+              shelf === key
+                ? 'bg-white text-[#181B22] shadow-xs dark:bg-[#242934] dark:text-[#F1F3F5]'
+                : 'text-[#5A6270] hover:text-[#181B22] dark:text-[#9CA3AF] dark:hover:text-white'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {shelf === 'estanteria' && (
+        <p className="text-sm text-[#5A6270] dark:text-[#9CA3AF]">
+          Tu estantería guarda en calma los libros y proyectos pausados. No te reclaman nada; retómalos cuando haya espacio.
+        </p>
+      )}
+
+      {/* Search and filters */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="relative sm:col-span-2 lg:col-span-1">
+          <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
+          <input
+            type="search"
+            aria-label="Buscar en inventario"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Buscar título o nota..."
+            className="min-h-[44px] w-full rounded-xl border border-[#D4D9E1] bg-white pr-3 pl-10 text-sm outline-none focus:border-[#1F7A6C] dark:border-[#2D3340] dark:bg-[#161920] dark:focus:border-[#4FB3A2]"
+          />
+        </div>
+
+        <select
+          aria-label="Filtrar por área"
+          value={areaFilter}
+          onChange={(e) => setAreaFilter(e.target.value)}
+          className="min-h-[44px] rounded-xl border border-[#D4D9E1] bg-white px-3 text-sm outline-none focus:border-[#1F7A6C] dark:border-[#2D3340] dark:bg-[#161920] dark:focus:border-[#4FB3A2]"
+        >
+          <option value="todas">Todas las áreas</option>
+          {areas.map((a) => (
+            <option key={a} value={a}>
+              {a}
+            </option>
+          ))}
+        </select>
+
+        <select
+          aria-label="Filtrar por tipo"
+          value={typeFilter}
+          onChange={(e) => setTypeFilter(e.target.value)}
+          className="min-h-[44px] rounded-xl border border-[#D4D9E1] bg-white px-3 text-sm outline-none focus:border-[#1F7A6C] dark:border-[#2D3340] dark:bg-[#161920] dark:focus:border-[#4FB3A2]"
+        >
+          <option value="todos">Todos los tipos</option>
+          {ITEM_TYPES.map((t) => (
+            <option key={t.value} value={t.value}>
+              {t.label}
+            </option>
+          ))}
+        </select>
+
+        {shelf === 'todo' && (
+          <select
+            aria-label="Filtrar por estado"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="min-h-[44px] rounded-xl border border-[#D4D9E1] bg-white px-3 text-sm outline-none focus:border-[#1F7A6C] dark:border-[#2D3340] dark:bg-[#161920] dark:focus:border-[#4FB3A2]"
+          >
+            <option value="todos">Todos los estados</option>
+            {ITEM_STATUSES.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+
+      {/* Results list */}
+      {filtered.length === 0 ? (
+        <div className="rounded-2xl border border-[#E4E7EC] bg-white p-10 text-center dark:border-[#252A35] dark:bg-[#161920]">
+          <p className="text-base text-[#5A6270] dark:text-[#9CA3AF]">
+            No hay elementos con estos filtros.
+          </p>
+        </div>
+      ) : (
+        <div className="divide-y divide-[#E4E7EC] overflow-hidden rounded-2xl border border-[#E4E7EC] bg-white dark:divide-[#252A35] dark:border-[#252A35] dark:bg-[#161920]">
+          {filtered.map((item) => {
+            const waitLeft = item.status === 'sala_espera' ? getWaitingDaysLeft(item, today) : 0;
+            const progressText =
+              item.type === 'libro' && item.totalPages
+                ? `pág. ${item.currentPage || 0}/${item.totalPages}`
+                : item.status === 'terminado' && item.nextReviewDate
+                  ? `Repaso ${formatShortDateEs(item.nextReviewDate)}`
+                  : item.status === 'sala_espera'
+                    ? waitLeft > 0
+                      ? `Faltan ${waitLeft} d`
+                      : 'Lista para decidir'
+                    : `${item.progress}%`;
+
+            return (
+              <div
+                key={item.id}
+                className="flex flex-col gap-3 p-4 transition-colors hover:bg-black/[0.02] sm:flex-row sm:items-center sm:justify-between sm:px-5 dark:hover:bg-white/[0.02]"
+              >
+                <button
+                  type="button"
+                  onClick={() => onOpenDetail(item)}
+                  className="min-w-0 flex-1 text-left"
+                >
+                  <p className="truncate text-base font-medium leading-snug">{item.title}</p>
+                  <p className="mt-0.5 text-sm text-[#5A6270] dark:text-[#9CA3AF]">
+                    {STATUS_LABEL[item.status]} · {item.area} · {TYPE_LABEL[item.type]} · Nivel{' '}
+                    <span className="font-mono tabular-nums">{item.difficulty}/5</span>
+                  </p>
+                </button>
+
+                <div className="flex items-center justify-between gap-3 sm:justify-end">
+                  <span className="font-mono text-sm tabular-nums text-[#5A6270] dark:text-[#9CA3AF]">
+                    {progressText}
+                  </span>
+
+                  {item.status === 'pausado' && (
+                    <button
+                      type="button"
+                      onClick={() => onRequestActivate(item)}
+                      className="min-h-[40px] rounded-xl border border-[#D4D9E1] px-3.5 text-sm font-medium transition-colors hover:bg-black/5 whitespace-nowrap dark:border-[#2D3340] dark:hover:bg-white/5"
+                    >
+                      Activar
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => onOpenDetail(item)}
+                    aria-label={`Ver detalles de ${item.title}`}
+                    className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl text-[#6B7280] transition-colors hover:bg-black/5 hover:text-[#181B22] dark:text-[#9CA3AF] dark:hover:bg-white/5 dark:hover:text-white"
+                  >
+                    <ChevronRight className="h-5 w-5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
