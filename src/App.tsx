@@ -369,6 +369,12 @@ export default function App() {
     setData((prev) => ({
       ...prev,
       items: prev.items.filter((i) => i.id !== itemId),
+      settings: {
+        ...prev.settings,
+        deletedItemIds: Array.from(
+          new Set([...(prev.settings.deletedItemIds || []), itemId]),
+        ).slice(-500),
+      },
     }));
     showToast('Elemento soltado sin culpa.');
   };

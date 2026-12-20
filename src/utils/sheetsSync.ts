@@ -133,10 +133,12 @@ export function serializeDataForSheets(data: AppData): SheetsPayload {
     })),
   );
 
+  const deletedIds = Array.from(new Set(data.settings.deletedItemIds || [])).slice(-500);
   const ajustes = [
     { clave: 'activeLimit', valor: data.settings.activeLimit },
     { clave: 'lastWeeklyReviewDate', valor: data.settings.lastWeeklyReviewDate || '' },
     { clave: 'activeDates', valor: data.settings.activeDates.join(',') },
+    { clave: 'deletedItemIds', valor: deletedIds.join(',') },
   ];
 
   return {
@@ -162,6 +164,7 @@ export function computeSyncFingerprint(
     settings: {
       ...data.settings,
       activeDates: [...data.settings.activeDates].sort(),
+      deletedItemIds: Array.from(new Set(data.settings.deletedItemIds || [])).sort(),
     },
   });
   return JSON.stringify({
@@ -284,6 +287,15 @@ export function deserializeDataFromSheets(
           .filter((d): d is string => Boolean(d)),
       ]);
       nextSettings.activeDates = Array.from(merged).sort().slice(-90);
+    } else if (key === 'deletedItemIds' && value) {
+      const mergedDeleted = new Set([
+        ...(nextSettings.deletedItemIds || []),
+        ...value
+          .split(',')
+          .map((id) => id.trim())
+          .filter(Boolean),
+      ]);
+      nextSettings.deletedItemIds = Array.from(mergedDeleted).slice(-500);
     }
   }
 
@@ -321,12 +333,21 @@ export function mergeSyncData(
   local: AppData,
   remote: { items: LearningItem[]; routes: LearningRoute[]; settings: AppSettings },
 ): AppData {
-  // Merge items by id (preserving items added by hand in either place)
+  // Union deletion tombstones from both sides so released items stay deleted
+  const deletedSet = new Set([
+    ...(local.settings.deletedItemIds || []),
+    ...(remote.settings.deletedItemIds || []),
+  ]);
+  const deletedItemIds = Array.from(deletedSet).slice(-500);
+
+  // Merge items by id (preserving items added by hand in either place, excluding deleted)
   const itemsMap = new Map<string, LearningItem>();
   for (const item of remote.items) {
+    if (deletedSet.has(item.id)) continue;
     itemsMap.set(item.id, item);
   }
   for (const localItem of local.items) {
+    if (deletedSet.has(localItem.id)) continue;
     const existingRemote = itemsMap.get(localItem.id);
     if (!existingRemote) {
       // Also avoid exact title duplicate if remote row was added without matching id
@@ -372,6 +393,7 @@ export function mergeSyncData(
           ? local.settings.lastWeeklyReviewDate
           : remote.settings.lastWeeklyReviewDate,
       activeDates,
+      deletedItemIds,
     },
   };
 }

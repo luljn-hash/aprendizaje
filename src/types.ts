@@ -69,6 +69,7 @@ export interface AppSettings {
   notificationsEnabled: boolean;
   lastWeeklyReviewDate?: string; // YYYY-MM-DD
   activeDates: string[]; // unique YYYY-MM-DD dates with activity
+  deletedItemIds?: string[]; // tombstones so deleted items stay deleted on Sheets sync
   sheetsWebAppUrl?: string;
   sheetsSyncToken?: string;
   autoSyncEnabled?: boolean;

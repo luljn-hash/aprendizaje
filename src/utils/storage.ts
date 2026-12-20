@@ -24,6 +24,9 @@ export function loadAppData(): AppData {
         activeDates: Array.isArray(parsed.settings?.activeDates)
           ? parsed.settings.activeDates
           : seed.settings.activeDates,
+        deletedItemIds: Array.isArray(parsed.settings?.deletedItemIds)
+          ? parsed.settings.deletedItemIds
+          : [],
         sheetsWebAppUrl: parsed.settings?.sheetsWebAppUrl || '',
         sheetsSyncToken: parsed.settings?.sheetsSyncToken || '',
         autoSyncEnabled: parsed.settings?.autoSyncEnabled ?? true,

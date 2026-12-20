@@ -121,3 +121,34 @@ test('computeSyncFingerprint ignores local-only fields and detects real content 
   };
   assert.notEqual(computeSyncFingerprint(contentChanged), fpBase);
 });
+
+test('mergeSyncData keeps locally released items deleted and propagates tombstones via Sheets', () => {
+  const remote = buildSeedData('2026-12-20');
+  const local = buildSeedData('2026-12-20');
+
+  // Target item exists on Google Sheets, user clicked "Soltar" locally
+  const targetId = remote.items.find((i) => i.title.includes('Canto'))?.id;
+  assert.ok(targetId);
+
+  local.items = local.items.filter((i) => i.id !== targetId);
+  local.settings.deletedItemIds = [targetId];
+
+  const merged = mergeSyncData(local, {
+    items: remote.items,
+    routes: remote.routes,
+    settings: remote.settings,
+  });
+
+  // Must NOT resurrect the released item
+  assert.equal(merged.items.some((i) => i.id === targetId), false);
+  assert.ok(merged.settings.deletedItemIds?.includes(targetId));
+
+  // Round-trip through Sheets payload -> second device must also delete it
+  const payload = serializeDataForSheets(merged);
+  const secondDevice = buildSeedData('2026-12-20');
+  const restored = deserializeDataFromSheets(payload, secondDevice.settings);
+  const mergedSecond = mergeSyncData(secondDevice, restored);
+
+  assert.equal(mergedSecond.items.some((i) => i.id === targetId), false);
+  assert.ok(mergedSecond.settings.deletedItemIds?.includes(targetId));
+});
