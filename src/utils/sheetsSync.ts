@@ -1,0 +1,538 @@
+import {
+  type AppData,
+  type AppSettings,
+  type DifficultyLevel,
+  type ItemType,
+  type LearningItem,
+  type LearningRoute,
+  type ReviewEntry,
+  type ReviewRating,
+} from '../types';
+import { rowToLearningItem } from './importers';
+import { formatLocalDate, generateId } from './spacedRepetition';
+
+export interface SheetsPayload {
+  inventario: Record<string, string | number>[];
+  repasos: Record<string, string | number>[];
+  rutas: Record<string, string | number>[];
+  ajustes?: Record<string, string | number>[];
+  updatedAt?: string;
+}
+
+export function validateSheetsUrl(raw: string): {
+  ok: boolean;
+  url?: string;
+  error?: string;
+} {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: false, error: 'Pega primero la URL de tu aplicación web de Apps Script.' };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, error: 'La URL no tiene un formato válido.' };
+  }
+  if (parsed.protocol !== 'https:') {
+    return { ok: false, error: 'La URL debe empezar por https://.' };
+  }
+  const allowedHosts = ['script.google.com', 'script.googleusercontent.com'];
+  if (!allowedHosts.includes(parsed.hostname)) {
+    return {
+      ok: false,
+      error: 'Usa el enlace que termina en /exec generado por Google Apps Script (script.google.com).',
+    };
+  }
+  return { ok: true, url: parsed.toString() };
+}
+
+function normalizeDateCell(value: unknown): string | undefined {
+  const raw = String(value ?? '').trim();
+  if (!raw) return undefined;
+  const isoMatch = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (isoMatch) return isoMatch[1];
+  const parsed = new Date(raw);
+  if (!Number.isNaN(parsed.getTime())) {
+    return formatLocalDate(parsed);
+  }
+  return undefined;
+}
+
+function normalizeType(val: unknown): ItemType {
+  const v = String(val ?? '').toLowerCase().trim();
+  const valid: ItemType[] = ['libro', 'poema', 'idioma', 'danza', 'cuerpo', 'otro'];
+  return valid.includes(v as ItemType) ? (v as ItemType) : 'otro';
+}
+
+function normalizeDifficulty(val: unknown): DifficultyLevel {
+  const n = Number(val);
+  if (Number.isFinite(n) && n >= 1 && n <= 5) return Math.round(n) as DifficultyLevel;
+  return 2;
+}
+
+function normalizeRating(val: unknown): ReviewRating {
+  const v = String(val ?? '').toLowerCase().trim();
+  if (v === 'bien' || v === 'dude' || v === 'olvide') return v;
+  return 'bien';
+}
+
+export function serializeDataForSheets(data: AppData): SheetsPayload {
+  const inventario = data.items.map((item) => ({
+    id: item.id,
+    titulo: item.title,
+    tipo: item.type,
+    area: item.area,
+    estado: item.status,
+    dificultad: item.difficulty,
+    por_que: item.why,
+    definicion_terminado: item.doneDefinition,
+    fecha_creado: item.createdAt,
+    espera_hasta: item.waitingUntil || '',
+    fecha_inicio: item.startedAt || '',
+    fecha_objetivo: item.targetDate || '',
+    progreso: item.progress,
+    pagina_actual: item.currentPage ?? '',
+    paginas_totales: item.totalPages ?? '',
+    proximo_paso: item.nextStep,
+    notas: item.notes,
+    fecha_terminado: item.completedAt || '',
+    ultima_actividad: item.lastActivityDate || '',
+    etapa_repaso: item.reviewStage,
+    proximo_repaso: item.nextReviewDate || '',
+    racha_repasos: item.goodReviewStreak,
+    id_ruta: item.routeId || '',
+    id_paso_ruta: item.routeStepId || '',
+  }));
+
+  const repasos = data.items.flatMap((item) =>
+    item.reviewHistory.map((entry) => ({
+      id_elemento: item.id,
+      titulo: item.title,
+      area: item.area,
+      fecha: entry.date,
+      resultado: entry.rating,
+      siguiente_intervalo_dias: entry.intervalDays,
+      nota: entry.note || '',
+    })),
+  );
+
+  const rutas = data.routes.flatMap((route) =>
+    route.steps.map((step, idx) => ({
+      id_ruta: route.id,
+      area: route.area,
+      descripcion_ruta: route.description,
+      orden: idx + 1,
+      id_paso: step.id,
+      titulo_paso: step.title,
+      tipo: step.type,
+      dificultad: step.difficulty,
+      descripcion_paso: step.description,
+      completado: step.completed ? 'si' : 'no',
+      id_elemento: step.itemId || '',
+    })),
+  );
+
+  const ajustes = [
+    { clave: 'activeLimit', valor: data.settings.activeLimit },
+    { clave: 'lastWeeklyReviewDate', valor: data.settings.lastWeeklyReviewDate || '' },
+    { clave: 'activeDates', valor: data.settings.activeDates.join(',') },
+  ];
+
+  return {
+    inventario,
+    repasos,
+    rutas,
+    ajustes,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function deserializeDataFromSheets(
+  payload: Partial<SheetsPayload>,
+  currentSettings: AppSettings,
+): { items: LearningItem[]; routes: LearningRoute[]; settings: AppSettings } {
+  const today = formatLocalDate();
+  const rawInv = Array.isArray(payload.inventario) ? payload.inventario : [];
+  const rawRep = Array.isArray(payload.repasos) ? payload.repasos : [];
+  const rawRoutes = Array.isArray(payload.rutas) ? payload.rutas : [];
+  const rawSettings = Array.isArray(payload.ajustes) ? payload.ajustes : [];
+
+  // Map reviews by item id
+  const reviewsByItem = new Map<string, ReviewEntry[]>();
+  for (const row of rawRep) {
+    const itemId = String(row.id_elemento ?? '').trim();
+    const date = normalizeDateCell(row.fecha);
+    if (!itemId || !date) continue;
+    const entry: ReviewEntry = {
+      date,
+      rating: normalizeRating(row.resultado),
+      intervalDays: Number(row.siguiente_intervalo_dias) || 1,
+      note: String(row.nota ?? '').trim() || undefined,
+    };
+    const list = reviewsByItem.get(itemId) || [];
+    list.push(entry);
+    reviewsByItem.set(itemId, list);
+  }
+
+  // Parse items (tolerant to rows added directly inside Google Sheets)
+  const items: LearningItem[] = [];
+  for (const row of rawInv) {
+    const normalizedRow: Record<string, unknown> = {
+      ...row,
+      fecha_creado: normalizeDateCell(row.fecha_creado) || today,
+      espera_hasta: normalizeDateCell(row.espera_hasta) || '',
+      fecha_inicio: normalizeDateCell(row.fecha_inicio) || '',
+      fecha_objetivo: normalizeDateCell(row.fecha_objetivo) || '',
+      fecha_terminado: normalizeDateCell(row.fecha_terminado) || '',
+      proximo_repaso: normalizeDateCell(row.proximo_repaso) || '',
+    };
+    const parsed = rowToLearningItem(normalizedRow, today);
+    if (!parsed) continue;
+    const lastActivityDate = normalizeDateCell(row.ultima_actividad);
+    const routeId = String(row.id_ruta ?? '').trim() || undefined;
+    const routeStepId = String(row.id_paso_ruta ?? '').trim() || undefined;
+    items.push({
+      ...parsed,
+      lastActivityDate,
+      routeId,
+      routeStepId,
+      reviewHistory: reviewsByItem.get(parsed.id) || [],
+    });
+  }
+
+  // Parse routes grouped by route id
+  const routesMap = new Map<string, { route: LearningRoute; ordered: { order: number; step: LearningRoute['steps'][number] }[] }>();
+  for (const row of rawRoutes) {
+    const area = String(row.area ?? '').trim();
+    const title = String(row.titulo_paso ?? '').trim();
+    if (!area || !title) continue;
+    const routeId =
+      String(row.id_ruta ?? '').trim() || `route-${area.toLowerCase().replace(/\s+/g, '-')}`;
+    if (!routesMap.has(routeId)) {
+      routesMap.set(routeId, {
+        route: {
+          id: routeId,
+          area,
+          description: String(row.descripcion_ruta ?? '').trim(),
+          steps: [],
+        },
+        ordered: [],
+      });
+    }
+    const order = Number(row.orden) || 999;
+    const completedRaw = String(row.completado ?? '').toLowerCase().trim();
+    routesMap.get(routeId)!.ordered.push({
+      order,
+      step: {
+        id: String(row.id_paso ?? '').trim() || generateId('step'),
+        title,
+        type: normalizeType(row.tipo),
+        difficulty: normalizeDifficulty(row.dificultad),
+        description: String(row.descripcion_paso ?? '').trim(),
+        completed: completedRaw === 'si' || completedRaw === 'sí' || completedRaw === 'true',
+        itemId: String(row.id_elemento ?? '').trim() || undefined,
+      },
+    });
+  }
+
+  const routes: LearningRoute[] = Array.from(routesMap.values()).map(({ route, ordered }) => ({
+    ...route,
+    steps: ordered.sort((a, b) => a.order - b.order).map((o) => o.step),
+  }));
+
+  // Parse settings gently (never overwrite local URL/token/theme)
+  const nextSettings: AppSettings = { ...currentSettings };
+  for (const row of rawSettings) {
+    const key = String(row.clave ?? '').trim();
+    const value = String(row.valor ?? '').trim();
+    if (key === 'activeLimit') {
+      const n = Number(value);
+      if (Number.isFinite(n) && n >= 1 && n <= 12) nextSettings.activeLimit = Math.round(n);
+    } else if (key === 'lastWeeklyReviewDate' && value) {
+      nextSettings.lastWeeklyReviewDate = normalizeDateCell(value) || nextSettings.lastWeeklyReviewDate;
+    } else if (key === 'activeDates' && value) {
+      const merged = new Set([
+        ...nextSettings.activeDates,
+        ...value
+          .split(',')
+          .map((d) => normalizeDateCell(d))
+          .filter((d): d is string => Boolean(d)),
+      ]);
+      nextSettings.activeDates = Array.from(merged).sort().slice(-90);
+    }
+  }
+
+  return { items, routes, settings: nextSettings };
+}
+
+function scoreItemFreshness(item: LearningItem): string {
+  const latestReview =
+    item.reviewHistory.length > 0
+      ? item.reviewHistory[item.reviewHistory.length - 1].date
+      : '';
+  return [
+    item.lastActivityDate || '',
+    item.completedAt || '',
+    latestReview,
+    item.createdAt || '',
+  ]
+    .sort()
+    .pop() || '';
+}
+
+function pickPreferredItem(local: LearningItem, remote: LearningItem): LearningItem {
+  const localFresh = scoreItemFreshness(local);
+  const remoteFresh = scoreItemFreshness(remote);
+  if (localFresh > remoteFresh) return local;
+  if (remoteFresh > localFresh) return remote;
+  if (local.reviewHistory.length > remote.reviewHistory.length) return local;
+  if (remote.reviewHistory.length > local.reviewHistory.length) return remote;
+  if (local.progress > remote.progress) return local;
+  if (remote.progress > local.progress) return remote;
+  return remote;
+}
+
+export function mergeSyncData(
+  local: AppData,
+  remote: { items: LearningItem[]; routes: LearningRoute[]; settings: AppSettings },
+): AppData {
+  // Merge items by id (preserving items added by hand in either place)
+  const itemsMap = new Map<string, LearningItem>();
+  for (const item of remote.items) {
+    itemsMap.set(item.id, item);
+  }
+  for (const localItem of local.items) {
+    const existingRemote = itemsMap.get(localItem.id);
+    if (!existingRemote) {
+      // Also avoid exact title duplicate if remote row was added without matching id
+      const matchingByTitle = Array.from(itemsMap.values()).find(
+        (r) =>
+          !r.id.startsWith('seed-') &&
+          r.title.trim().toLowerCase() === localItem.title.trim().toLowerCase() &&
+          r.area.trim().toLowerCase() === localItem.area.trim().toLowerCase(),
+      );
+      if (!matchingByTitle) {
+        itemsMap.set(localItem.id, localItem);
+      }
+    } else {
+      itemsMap.set(localItem.id, pickPreferredItem(localItem, existingRemote));
+    }
+  }
+
+  // Merge routes: keep remote if populated, plus any local-only routes
+  const routesMap = new Map<string, LearningRoute>();
+  for (const route of remote.routes) {
+    routesMap.set(route.id, route);
+  }
+  for (const localRoute of local.routes) {
+    if (!routesMap.has(localRoute.id)) {
+      routesMap.set(localRoute.id, localRoute);
+    }
+  }
+
+  const activeDates = Array.from(
+    new Set([...local.settings.activeDates, ...remote.settings.activeDates]),
+  )
+    .sort()
+    .slice(-90);
+
+  return {
+    items: Array.from(itemsMap.values()),
+    routes: Array.from(routesMap.values()),
+    settings: {
+      ...local.settings,
+      activeLimit: remote.settings.activeLimit || local.settings.activeLimit,
+      lastWeeklyReviewDate:
+        (local.settings.lastWeeklyReviewDate || '') >= (remote.settings.lastWeeklyReviewDate || '')
+          ? local.settings.lastWeeklyReviewDate
+          : remote.settings.lastWeeklyReviewDate,
+      activeDates,
+    },
+  };
+}
+
+export async function pullFromGoogleSheets(
+  rawUrl: string,
+  token = '',
+): Promise<SheetsPayload> {
+  const check = validateSheetsUrl(rawUrl);
+  if (!check.ok || !check.url) throw new Error(check.error);
+
+  const url = new URL(check.url);
+  url.searchParams.set('action', 'read');
+  if (token.trim()) url.searchParams.set('token', token.trim());
+
+  const res = await fetch(url.toString(), {
+    method: 'GET',
+    redirect: 'follow',
+  });
+  if (!res.ok) {
+    throw new Error(`Google Sheets respondió con estado ${res.status}. Revisa los permisos de la Web App.`);
+  }
+  const json = (await res.json()) as { ok?: boolean; error?: string; data?: SheetsPayload };
+  if (json.ok === false) {
+    throw new Error(json.error || 'No se pudo leer la hoja.');
+  }
+  if (!json.data) {
+    throw new Error('La respuesta del script no contiene datos. Verifica que pegaste el código completo.');
+  }
+  return json.data;
+}
+
+export async function pushToGoogleSheets(
+  rawUrl: string,
+  data: AppData,
+  token = '',
+): Promise<void> {
+  const check = validateSheetsUrl(rawUrl);
+  if (!check.ok || !check.url) throw new Error(check.error);
+
+  const payload = serializeDataForSheets(data);
+  // Use text/plain so browsers skip the CORS OPTIONS preflight (unsupported by Apps Script)
+  const res = await fetch(check.url, {
+    method: 'POST',
+    redirect: 'follow',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({
+      action: 'write',
+      token: token.trim(),
+      data: payload,
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`Google Sheets respondió con estado ${res.status} al guardar.`);
+  }
+  const json = (await res.json()) as { ok?: boolean; error?: string };
+  if (json.ok === false) {
+    throw new Error(json.error || 'No se pudo guardar en Google Sheets.');
+  }
+}
+
+export const GOOGLE_APPS_SCRIPT_CODE = `/**
+ * Mi Inventario de Aprendizaje — Sincronización con Google Sheets
+ * 1. Pega este archivo en Extensiones > Apps Script dentro de tu Google Sheet.
+ * 2. Opcional: escribe una clave en TOKEN y pon la misma en Ajustes de la app.
+ * 3. Implementar > Nueva implementación > Aplicación web
+ *    - Ejecutar como: Yo
+ *    - Quién tiene acceso: Cualquier usuario
+ */
+const TOKEN = ''; // Opcional: ej. 'mi-clave-secreta'
+
+const HEADERS = {
+  Inventario: [
+    'id', 'titulo', 'tipo', 'area', 'estado', 'dificultad', 'por_que',
+    'definicion_terminado', 'fecha_creado', 'espera_hasta', 'fecha_inicio',
+    'fecha_objetivo', 'progreso', 'pagina_actual', 'paginas_totales',
+    'proximo_paso', 'notas', 'fecha_terminado', 'ultima_actividad',
+    'etapa_repaso', 'proximo_repaso', 'racha_repasos', 'id_ruta', 'id_paso_ruta'
+  ],
+  Repasos: [
+    'id_elemento', 'titulo', 'area', 'fecha', 'resultado',
+    'siguiente_intervalo_dias', 'nota'
+  ],
+  Rutas: [
+    'id_ruta', 'area', 'descripcion_ruta', 'orden', 'id_paso',
+    'titulo_paso', 'tipo', 'dificultad', 'descripcion_paso', 'completado', 'id_elemento'
+  ],
+  Ajustes: ['clave', 'valor']
+};
+
+function doGet(e) {
+  try {
+    const reqToken = (e && e.parameter && e.parameter.token) ? String(e.parameter.token) : '';
+    if (TOKEN && reqToken !== TOKEN) {
+      return jsonOut_({ ok: false, error: 'Clave incorrecta.' });
+    }
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const data = {
+      inventario: readRows_(ss, 'Inventario', HEADERS.Inventario),
+      repasos: readRows_(ss, 'Repasos', HEADERS.Repasos),
+      rutas: readRows_(ss, 'Rutas', HEADERS.Rutas),
+      ajustes: readRows_(ss, 'Ajustes', HEADERS.Ajustes),
+      updatedAt: new Date().toISOString()
+    };
+    return jsonOut_({ ok: true, data: data });
+  } catch (err) {
+    return jsonOut_({ ok: false, error: String(err) });
+  }
+}
+
+function doPost(e) {
+  try {
+    const raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
+    const body = JSON.parse(raw);
+    if (TOKEN && String(body.token || '') !== TOKEN) {
+      return jsonOut_({ ok: false, error: 'Clave incorrecta.' });
+    }
+    const data = body.data || {};
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    writeRows_(ss, 'Inventario', HEADERS.Inventario, data.inventario || []);
+    writeRows_(ss, 'Repasos', HEADERS.Repasos, data.repasos || []);
+    writeRows_(ss, 'Rutas', HEADERS.Rutas, data.rutas || []);
+    writeRows_(ss, 'Ajustes', HEADERS.Ajustes, data.ajustes || []);
+    return jsonOut_({ ok: true, savedAt: new Date().toISOString() });
+  } catch (err) {
+    return jsonOut_({ ok: false, error: String(err) });
+  }
+}
+
+function getOrCreateSheet_(ss, name, headers) {
+  let sheet = ss.getSheetByName(name);
+  if (!sheet) {
+    sheet = ss.insertSheet(name);
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+    sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  } else if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+    sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function readRows_(ss, name, defaultHeaders) {
+  const sheet = getOrCreateSheet_(ss, name, defaultHeaders);
+  const values = sheet.getDataRange().getValues();
+  if (values.length < 2) return [];
+  const headers = values[0].map(function(h) { return String(h).trim(); });
+  const rows = [];
+  for (let i = 1; i < values.length; i++) {
+    const rowArr = values[i];
+    const hasContent = rowArr.some(function(cell) { return cell !== '' && cell !== null && cell !== undefined; });
+    if (!hasContent) continue;
+    const obj = {};
+    for (let j = 0; j < headers.length; j++) {
+      if (!headers[j]) continue;
+      const cell = rowArr[j];
+      obj[headers[j]] = cell instanceof Date
+        ? Utilities.formatDate(cell, ss.getSpreadsheetTimeZone(), 'yyyy-MM-dd')
+        : cell;
+    }
+    rows.push(obj);
+  }
+  return rows;
+}
+
+function writeRows_(ss, name, headers, rows) {
+  const sheet = getOrCreateSheet_(ss, name, headers);
+  sheet.clearContents();
+  const output = [headers];
+  for (let i = 0; i < rows.length; i++) {
+    const obj = rows[i] || {};
+    output.push(headers.map(function(h) {
+      return obj[h] !== undefined && obj[h] !== null ? obj[h] : '';
+    }));
+  }
+  sheet.getRange(1, 1, output.length, headers.length).setValues(output);
+  sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
+  sheet.setFrozenRows(1);
+}
+
+function jsonOut_(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+`;

@@ -24,6 +24,9 @@ export function loadAppData(): AppData {
         activeDates: Array.isArray(parsed.settings?.activeDates)
           ? parsed.settings.activeDates
           : seed.settings.activeDates,
+        sheetsWebAppUrl: parsed.settings?.sheetsWebAppUrl || '',
+        sheetsSyncToken: parsed.settings?.sheetsSyncToken || '',
+        lastSyncedAt: parsed.settings?.lastSyncedAt,
       },
     };
   } catch {

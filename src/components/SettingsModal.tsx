@@ -18,9 +18,13 @@ import {
   importFromExcel,
 } from '../utils/importers';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { SheetsSyncSection } from './SheetsSyncSection';
 
 interface SettingsModalProps {
   data: AppData;
+  isSyncing: boolean;
+  syncError: string;
+  onSyncSheets: (mode: 'merge' | 'pull' | 'push', overrideUrl?: string, overrideToken?: string) => void;
   onClose: () => void;
   onUpdateSettings: (patch: Partial<AppData['settings']>) => void;
   onImportItems: (items: LearningItem[], routes?: LearningRoute[]) => void;
@@ -30,6 +34,9 @@ interface SettingsModalProps {
 
 export function SettingsModal({
   data,
+  isSyncing,
+  syncError,
+  onSyncSheets,
   onClose,
   onUpdateSettings,
   onImportItems,
@@ -293,10 +300,14 @@ export function SettingsModal({
             )}
           </section>
 
-          {/* Phase 2 quiet note */}
-          <p className="text-sm text-[#5A6270] dark:text-[#9CA3AF]">
-            Fase 1 (local y sin cuenta). Cuando pruebes esta versión y me digas qué ajustar, añadimos la Fase 2: sincronización con Google Sheets mediante Google Apps Script.
-          </p>
+          {/* Google Sheets Sync (Fase 2) */}
+          <SheetsSyncSection
+            settings={data.settings}
+            isSyncing={isSyncing}
+            syncError={syncError}
+            onUpdateSettings={onUpdateSettings}
+            onSync={onSyncSheets}
+          />
         </div>
       </div>
     </div>

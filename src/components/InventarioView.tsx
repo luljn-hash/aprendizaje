@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, Search, Upload } from 'lucide-react';
+import { ChevronRight, RefreshCw, Search, Upload } from 'lucide-react';
 import {
   ITEM_STATUSES,
   ITEM_TYPES,
@@ -12,6 +12,9 @@ import { formatShortDateEs, getWaitingDaysLeft } from '../utils/spacedRepetition
 interface InventarioViewProps {
   items: LearningItem[];
   today: string;
+  showSyncButton?: boolean;
+  isSyncing?: boolean;
+  onSync?: () => void;
   onOpenDetail: (item: LearningItem) => void;
   onOpenBulkImport: () => void;
   onRequestActivate: (item: LearningItem) => void;
@@ -39,6 +42,9 @@ const TYPE_LABEL: Record<ItemType, string> = {
 export function InventarioView({
   items,
   today,
+  showSyncButton,
+  isSyncing,
+  onSync,
   onOpenDetail,
   onOpenBulkImport,
   onRequestActivate,
@@ -95,14 +101,27 @@ export function InventarioView({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenBulkImport}
-          className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#D4D9E1] bg-white px-4 text-sm font-medium transition-colors hover:bg-black/5 whitespace-nowrap shrink-0 dark:border-[#2D3340] dark:bg-[#161920] dark:hover:bg-white/5"
-        >
-          <Upload className="h-4 w-4" />
-          Importar lista
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {showSyncButton && onSync && (
+            <button
+              type="button"
+              disabled={isSyncing}
+              onClick={onSync}
+              className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#1F7A6C] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#196358] disabled:opacity-60 whitespace-nowrap shrink-0 dark:bg-[#4FB3A2] dark:text-[#0C1214] dark:hover:bg-[#5FC4B3]"
+            >
+              <RefreshCw className={`h-4 w-4 ${isSyncing ? 'animate-spin' : ''}`} />
+              {isSyncing ? 'Sincronizando...' : 'Sincronizar'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onOpenBulkImport}
+            className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#D4D9E1] bg-white px-4 text-sm font-medium transition-colors hover:bg-black/5 whitespace-nowrap shrink-0 dark:border-[#2D3340] dark:bg-[#161920] dark:hover:bg-white/5"
+          >
+            <Upload className="h-4 w-4" />
+            Importar lista
+          </button>
+        </div>
       </div>
 
       {/* Segmented tabs */}

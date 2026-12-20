@@ -29,6 +29,12 @@ import {
   scheduleInitialReview,
 } from './utils/spacedRepetition';
 import { createPausedItemsFromList } from './utils/importers';
+import {
+  deserializeDataFromSheets,
+  mergeSyncData,
+  pullFromGoogleSheets,
+  pushToGoogleSheets,
+} from './utils/sheetsSync';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 import { HoyView } from './components/HoyView';
 import { InventarioView } from './components/InventarioView';
@@ -58,6 +64,8 @@ export default function App() {
   const [detailItemId, setDetailItemId] = useState<string | null>(null);
   const [commitTarget, setCommitTarget] = useState<LearningItem | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncError, setSyncError] = useState('');
   const toastTimerRef = useRef<number | null>(null);
   const notifiedSessionRef = useRef(false);
   const isOnline = useOnlineStatus();
@@ -418,6 +426,71 @@ export default function App() {
     });
   };
 
+  const handleSyncSheets = async (
+    mode: 'merge' | 'pull' | 'push',
+    overrideUrl?: string,
+    overrideToken?: string,
+  ) => {
+    const url = (overrideUrl ?? data.settings.sheetsWebAppUrl ?? '').trim();
+    const token = (overrideToken ?? data.settings.sheetsSyncToken ?? '').trim();
+    if (!url) {
+      setShowSettings(true);
+      return;
+    }
+    setIsSyncing(true);
+    setSyncError('');
+    try {
+      const nowIso = new Date().toISOString();
+      if (mode === 'push') {
+        await pushToGoogleSheets(url, data, token);
+        setData((prev) => ({
+          ...prev,
+          settings: { ...prev.settings, sheetsWebAppUrl: url, sheetsSyncToken: token, lastSyncedAt: nowIso },
+        }));
+        showToast('Todo enviado a tu Google Sheet.');
+      } else if (mode === 'pull') {
+        const remotePayload = await pullFromGoogleSheets(url, token);
+        const restored = deserializeDataFromSheets(remotePayload, data.settings);
+        setData({
+          items: restored.items,
+          routes: restored.routes.length > 0 ? restored.routes : data.routes,
+          settings: {
+            ...restored.settings,
+            sheetsWebAppUrl: url,
+            sheetsSyncToken: token,
+            lastSyncedAt: nowIso,
+          },
+        });
+        showToast(`Leídos ${restored.items.length} elementos desde Google Sheets.`);
+      } else {
+        const remotePayload = await pullFromGoogleSheets(url, token);
+        const remoteParsed = deserializeDataFromSheets(remotePayload, data.settings);
+        const merged = mergeSyncData(data, remoteParsed);
+        const withSyncMeta: AppData = {
+          ...merged,
+          settings: {
+            ...merged.settings,
+            sheetsWebAppUrl: url,
+            sheetsSyncToken: token,
+            lastSyncedAt: nowIso,
+          },
+        };
+        await pushToGoogleSheets(url, withSyncMeta, token);
+        setData(withSyncMeta);
+        showToast(`Sincronizado con Google Sheets (${withSyncMeta.items.length} elementos).`);
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'No se pudo conectar con Google Sheets. Revisa la URL y tu conexión.';
+      setSyncError(msg);
+      showToast('Error al sincronizar con Google Sheets.');
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#F6F7F8] text-[#181B22] transition-colors dark:bg-[#0F1115] dark:text-[#F1F3F5]">
       {/* Top Bar Contract: Brand wordmark — 5 nav links — 1 action */}
@@ -488,6 +561,9 @@ export default function App() {
           <InventarioView
             items={data.items}
             today={today}
+            showSyncButton={Boolean(data.settings.sheetsWebAppUrl)}
+            isSyncing={isSyncing}
+            onSync={() => handleSyncSheets('merge')}
             onOpenDetail={(item) => setDetailItemId(item.id)}
             onOpenBulkImport={() => setShowBulkImport(true)}
             onRequestActivate={(item) => setCommitTarget(item)}
@@ -633,6 +709,9 @@ export default function App() {
       {showSettings && (
         <SettingsModal
           data={data}
+          isSyncing={isSyncing}
+          syncError={syncError}
+          onSyncSheets={handleSyncSheets}
           onClose={() => setShowSettings(false)}
           onUpdateSettings={(patch) =>
             setData((prev) => ({

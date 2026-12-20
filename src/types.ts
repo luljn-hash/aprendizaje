@@ -69,6 +69,9 @@ export interface AppSettings {
   notificationsEnabled: boolean;
   lastWeeklyReviewDate?: string; // YYYY-MM-DD
   activeDates: string[]; // unique YYYY-MM-DD dates with activity
+  sheetsWebAppUrl?: string;
+  sheetsSyncToken?: string;
+  lastSyncedAt?: string; // ISO timestamp
 }
 
 export interface AppData {
