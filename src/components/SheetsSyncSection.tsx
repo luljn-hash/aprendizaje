@@ -102,6 +102,35 @@ export function SheetsSyncSection({
             className="min-h-[44px] w-full rounded-xl border border-[#D4D9E1] bg-[#F6F7F8] px-3.5 text-sm outline-none transition-colors focus:border-[#1F7A6C] dark:border-[#2D3340] dark:bg-[#0F1115] dark:focus:border-[#4FB3A2]"
           />
         </div>
+
+        <div className="flex items-center justify-between gap-4 rounded-xl border border-[#E4E7EC] bg-[#F6F7F8] px-3.5 py-3 dark:border-[#252A35] dark:bg-[#0F1115]">
+          <div className="min-w-0">
+            <p className="text-sm font-medium">Sincronización automática</p>
+            <p className="text-xs text-[#5A6270] dark:text-[#9CA3AF]">
+              Lee al abrir la app y guarda unos segundos después de cada cambio.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.autoSyncEnabled !== false}
+            aria-label="Activar sincronización automática con Google Sheets"
+            onClick={() =>
+              onUpdateSettings({ autoSyncEnabled: settings.autoSyncEnabled === false })
+            }
+            className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
+              settings.autoSyncEnabled !== false
+                ? 'bg-[#1F7A6C] dark:bg-[#4FB3A2]'
+                : 'bg-[#D4D9E1] dark:bg-[#2D3340]'
+            }`}
+          >
+            <span
+              className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-xs transition-transform ${
+                settings.autoSyncEnabled !== false ? 'translate-x-6' : 'translate-x-1'
+              }`}
+            />
+          </button>
+        </div>
       </div>
 
       <div className="space-y-2.5">

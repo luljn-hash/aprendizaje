@@ -148,6 +148,30 @@ export function serializeDataForSheets(data: AppData): SheetsPayload {
   };
 }
 
+/**
+ * Deterministic fingerprint of the data synced with Google Sheets.
+ * Ignores local-only fields (theme, URL, token, lastSyncedAt, updatedAt)
+ * so auto-sync never loops or pushes unnecessary updates.
+ */
+export function computeSyncFingerprint(
+  data: Pick<AppData, 'items' | 'routes' | 'settings'>,
+): string {
+  const payload = serializeDataForSheets({
+    items: [...data.items].sort((a, b) => a.id.localeCompare(b.id)),
+    routes: [...data.routes].sort((a, b) => a.id.localeCompare(b.id)),
+    settings: {
+      ...data.settings,
+      activeDates: [...data.settings.activeDates].sort(),
+    },
+  });
+  return JSON.stringify({
+    inventario: payload.inventario,
+    repasos: payload.repasos,
+    rutas: payload.rutas,
+    ajustes: payload.ajustes,
+  });
+}
+
 export function deserializeDataFromSheets(
   payload: Partial<SheetsPayload>,
   currentSettings: AppSettings,

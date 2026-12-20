@@ -26,6 +26,7 @@ export function loadAppData(): AppData {
           : seed.settings.activeDates,
         sheetsWebAppUrl: parsed.settings?.sheetsWebAppUrl || '',
         sheetsSyncToken: parsed.settings?.sheetsSyncToken || '',
+        autoSyncEnabled: parsed.settings?.autoSyncEnabled ?? true,
         lastSyncedAt: parsed.settings?.lastSyncedAt,
       },
     };

@@ -95,3 +95,29 @@ test('mergeSyncData combines local and remote items and keeps fresher version', 
   assert.ok(fromSheet);
   assert.equal(fromSheet.title, 'El llano en llamas');
 });
+
+test('computeSyncFingerprint ignores local-only fields and detects real content changes', async () => {
+  const { computeSyncFingerprint } = await import('./sheetsSync');
+  const base = buildSeedData('2026-12-20');
+  const fpBase = computeSyncFingerprint(base);
+
+  const uiOnlyChanged = {
+    ...base,
+    settings: {
+      ...base.settings,
+      theme: 'light' as const,
+      lastSyncedAt: '2026-12-20T12:00:00.000Z',
+      sheetsWebAppUrl: 'https://script.google.com/macros/s/abc/exec',
+      autoSyncEnabled: false,
+    },
+  };
+  assert.equal(computeSyncFingerprint(uiOnlyChanged), fpBase);
+
+  const contentChanged = {
+    ...base,
+    items: base.items.map((i) =>
+      i.id === 'seed-libro-active' ? { ...i, currentPage: 250, progress: 30 } : i,
+    ),
+  };
+  assert.notEqual(computeSyncFingerprint(contentChanged), fpBase);
+});

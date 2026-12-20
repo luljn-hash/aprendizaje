@@ -71,6 +71,7 @@ export interface AppSettings {
   activeDates: string[]; // unique YYYY-MM-DD dates with activity
   sheetsWebAppUrl?: string;
   sheetsSyncToken?: string;
+  autoSyncEnabled?: boolean;
   lastSyncedAt?: string; // ISO timestamp
 }
 

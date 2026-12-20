@@ -30,6 +30,7 @@ import {
 } from './utils/spacedRepetition';
 import { createPausedItemsFromList } from './utils/importers';
 import {
+  computeSyncFingerprint,
   deserializeDataFromSheets,
   mergeSyncData,
   pullFromGoogleSheets,
@@ -68,9 +69,17 @@ export default function App() {
   const [syncError, setSyncError] = useState('');
   const toastTimerRef = useRef<number | null>(null);
   const notifiedSessionRef = useRef(false);
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const isSyncingRef = useRef(false);
+  const initialPullDoneUrlRef = useRef<string | null>(null);
+  const lastSyncedFingerprintRef = useRef<string | null>(null);
+  const autoPushTimerRef = useRef<number | null>(null);
+  const wasOnlineRef = useRef(true);
   const isOnline = useOnlineStatus();
 
   const today = formatLocalDate();
+  const syncFingerprint = useMemo(() => computeSyncFingerprint(data), [data]);
 
   // Persist to localStorage
   useEffect(() => {
@@ -437,12 +446,19 @@ export default function App() {
       setShowSettings(true);
       return;
     }
+    if (autoPushTimerRef.current) {
+      window.clearTimeout(autoPushTimerRef.current);
+      autoPushTimerRef.current = null;
+    }
+    isSyncingRef.current = true;
     setIsSyncing(true);
     setSyncError('');
     try {
       const nowIso = new Date().toISOString();
       if (mode === 'push') {
         await pushToGoogleSheets(url, data, token);
+        lastSyncedFingerprintRef.current = computeSyncFingerprint(data);
+        initialPullDoneUrlRef.current = url;
         setData((prev) => ({
           ...prev,
           settings: { ...prev.settings, sheetsWebAppUrl: url, sheetsSyncToken: token, lastSyncedAt: nowIso },
@@ -451,7 +467,7 @@ export default function App() {
       } else if (mode === 'pull') {
         const remotePayload = await pullFromGoogleSheets(url, token);
         const restored = deserializeDataFromSheets(remotePayload, data.settings);
-        setData({
+        const nextData: AppData = {
           items: restored.items,
           routes: restored.routes.length > 0 ? restored.routes : data.routes,
           settings: {
@@ -460,7 +476,10 @@ export default function App() {
             sheetsSyncToken: token,
             lastSyncedAt: nowIso,
           },
-        });
+        };
+        lastSyncedFingerprintRef.current = computeSyncFingerprint(nextData);
+        initialPullDoneUrlRef.current = url;
+        setData(nextData);
         showToast(`Leídos ${restored.items.length} elementos desde Google Sheets.`);
       } else {
         const remotePayload = await pullFromGoogleSheets(url, token);
@@ -476,6 +495,8 @@ export default function App() {
           },
         };
         await pushToGoogleSheets(url, withSyncMeta, token);
+        lastSyncedFingerprintRef.current = computeSyncFingerprint(withSyncMeta);
+        initialPullDoneUrlRef.current = url;
         setData(withSyncMeta);
         showToast(`Sincronizado con Google Sheets (${withSyncMeta.items.length} elementos).`);
       }
@@ -487,9 +508,147 @@ export default function App() {
       setSyncError(msg);
       showToast('Error al sincronizar con Google Sheets.');
     } finally {
+      isSyncingRef.current = false;
       setIsSyncing(false);
     }
   };
+
+  // Re-trigger gentle merge when coming back online after being offline
+  useEffect(() => {
+    const cameBackOnline = !wasOnlineRef.current && isOnline;
+    wasOnlineRef.current = isOnline;
+    if (!cameBackOnline) return;
+    const url = (data.settings.sheetsWebAppUrl || '').trim();
+    if (!url || data.settings.autoSyncEnabled === false) return;
+    initialPullDoneUrlRef.current = null;
+  }, [isOnline, data.settings.sheetsWebAppUrl, data.settings.autoSyncEnabled]);
+
+  // Silent pull & merge on app open (or when auto-sync / URL is enabled)
+  useEffect(() => {
+    const url = (data.settings.sheetsWebAppUrl || '').trim();
+    const token = (data.settings.sheetsSyncToken || '').trim();
+    const autoEnabled = data.settings.autoSyncEnabled !== false;
+    if (!url || !autoEnabled || !isOnline) return;
+    if (initialPullDoneUrlRef.current === url) return;
+    if (isSyncingRef.current) return;
+
+    let cancelled = false;
+    initialPullDoneUrlRef.current = url;
+
+    const runInitialPull = async () => {
+      isSyncingRef.current = true;
+      setIsSyncing(true);
+      setSyncError('');
+      try {
+        const remotePayload = await pullFromGoogleSheets(url, token);
+        if (cancelled) return;
+        const latest = dataRef.current;
+        const remoteParsed = deserializeDataFromSheets(remotePayload, latest.settings);
+        const remoteFp = computeSyncFingerprint({
+          items: remoteParsed.items,
+          routes: remoteParsed.routes.length > 0 ? remoteParsed.routes : latest.routes,
+          settings: remoteParsed.settings,
+        });
+        const merged = mergeSyncData(latest, remoteParsed);
+        const mergedFp = computeSyncFingerprint(merged);
+        const nowIso = new Date().toISOString();
+
+        // Only write back if local data has newer/extra items not yet in Sheets
+        if (mergedFp !== remoteFp) {
+          await pushToGoogleSheets(url, merged, token);
+        }
+        if (cancelled) return;
+
+        lastSyncedFingerprintRef.current = mergedFp;
+        setData({
+          ...merged,
+          settings: {
+            ...merged.settings,
+            sheetsWebAppUrl: url,
+            sheetsSyncToken: token,
+            lastSyncedAt: nowIso,
+          },
+        });
+      } catch (err) {
+        if (cancelled) return;
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'No se pudo sincronizar automáticamente.';
+        setSyncError(msg);
+      } finally {
+        isSyncingRef.current = false;
+        if (!cancelled) setIsSyncing(false);
+      }
+    };
+
+    void runInitialPull();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isOnline,
+    data.settings.sheetsWebAppUrl,
+    data.settings.sheetsSyncToken,
+    data.settings.autoSyncEnabled,
+  ]);
+
+  // Debounced silent push a few seconds after any local change
+  useEffect(() => {
+    const url = (data.settings.sheetsWebAppUrl || '').trim();
+    const token = (data.settings.sheetsSyncToken || '').trim();
+    const autoEnabled = data.settings.autoSyncEnabled !== false;
+    if (!url || !autoEnabled || !isOnline) return;
+    if (initialPullDoneUrlRef.current !== url) return;
+    if (lastSyncedFingerprintRef.current === null) return;
+    if (lastSyncedFingerprintRef.current === syncFingerprint) return;
+
+    if (autoPushTimerRef.current) {
+      window.clearTimeout(autoPushTimerRef.current);
+    }
+
+    autoPushTimerRef.current = window.setTimeout(async () => {
+      if (isSyncingRef.current || !navigator.onLine) return;
+      const snapshot = dataRef.current;
+      const snapshotFp = computeSyncFingerprint(snapshot);
+      if (snapshotFp === lastSyncedFingerprintRef.current) return;
+
+      isSyncingRef.current = true;
+      setIsSyncing(true);
+      try {
+        await pushToGoogleSheets(url, snapshot, token);
+        lastSyncedFingerprintRef.current = snapshotFp;
+        setSyncError('');
+        const nowIso = new Date().toISOString();
+        setData((prev) => ({
+          ...prev,
+          settings: { ...prev.settings, lastSyncedAt: nowIso },
+        }));
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'No se pudo guardar automáticamente en Google Sheets.';
+        setSyncError(msg);
+      } finally {
+        isSyncingRef.current = false;
+        setIsSyncing(false);
+      }
+    }, 3500);
+
+    return () => {
+      if (autoPushTimerRef.current) {
+        window.clearTimeout(autoPushTimerRef.current);
+        autoPushTimerRef.current = null;
+      }
+    };
+  }, [
+    syncFingerprint,
+    isOnline,
+    data.settings.sheetsWebAppUrl,
+    data.settings.sheetsSyncToken,
+    data.settings.autoSyncEnabled,
+  ]);
 
   return (
     <div className="min-h-screen bg-[#F6F7F8] text-[#181B22] transition-colors dark:bg-[#0F1115] dark:text-[#F1F3F5]">
