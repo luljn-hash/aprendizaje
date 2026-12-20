@@ -519,6 +519,15 @@ export default function App() {
     }
   };
 
+  const handlePushToSheets = (overrideUrl?: string, overrideToken?: string) =>
+    handleSyncSheets('push', overrideUrl, overrideToken);
+
+  const handlePullFromSheets = (overrideUrl?: string, overrideToken?: string) =>
+    handleSyncSheets('pull', overrideUrl, overrideToken);
+
+  const handleMergeSheets = (overrideUrl?: string, overrideToken?: string) =>
+    handleSyncSheets('merge', overrideUrl, overrideToken);
+
   // Re-trigger gentle merge when coming back online after being offline
   useEffect(() => {
     const cameBackOnline = !wasOnlineRef.current && isOnline;
@@ -728,7 +737,8 @@ export default function App() {
             today={today}
             showSyncButton={Boolean(data.settings.sheetsWebAppUrl)}
             isSyncing={isSyncing}
-            onSync={() => handleSyncSheets('merge')}
+            onPushToSheets={() => handlePushToSheets()}
+            onPullFromSheets={() => handlePullFromSheets()}
             onOpenDetail={(item) => setDetailItemId(item.id)}
             onOpenBulkImport={() => setShowBulkImport(true)}
             onRequestActivate={(item) => setCommitTarget(item)}
@@ -876,7 +886,9 @@ export default function App() {
           data={data}
           isSyncing={isSyncing}
           syncError={syncError}
-          onSyncSheets={handleSyncSheets}
+          onPushToSheets={handlePushToSheets}
+          onPullFromSheets={handlePullFromSheets}
+          onMergeSheets={handleMergeSheets}
           onClose={() => setShowSettings(false)}
           onUpdateSettings={(patch) =>
             setData((prev) => ({

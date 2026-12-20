@@ -11,7 +11,9 @@ interface SheetsSyncSectionProps {
   isSyncing: boolean;
   syncError: string;
   onUpdateSettings: (patch: Partial<AppData['settings']>) => void;
-  onSync: (mode: 'merge' | 'pull' | 'push', overrideUrl?: string, overrideToken?: string) => void;
+  onPushToSheets: (overrideUrl?: string, overrideToken?: string) => void;
+  onPullFromSheets: (overrideUrl?: string, overrideToken?: string) => void;
+  onMergeSheets: (overrideUrl?: string, overrideToken?: string) => void;
 }
 
 export function SheetsSyncSection({
@@ -19,7 +21,9 @@ export function SheetsSyncSection({
   isSyncing,
   syncError,
   onUpdateSettings,
-  onSync,
+  onPushToSheets,
+  onPullFromSheets,
+  onMergeSheets,
 }: SheetsSyncSectionProps) {
   const [urlDraft, setUrlDraft] = useState(settings.sheetsWebAppUrl || '');
   const [tokenDraft, setTokenDraft] = useState(settings.sheetsSyncToken || '');
@@ -27,18 +31,25 @@ export function SheetsSyncSection({
   const [showGuide, setShowGuide] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const handleAction = (mode: 'merge' | 'pull' | 'push') => {
+  const handleAction = (mode: 'push' | 'pull' | 'merge') => {
     const check = validateSheetsUrl(urlDraft);
     if (!check.ok || !check.url) {
       setLocalError(check.error || 'Revisa la URL de Google Apps Script.');
       return;
     }
     setLocalError('');
+    const cleanToken = tokenDraft.trim();
     onUpdateSettings({
       sheetsWebAppUrl: check.url,
-      sheetsSyncToken: tokenDraft.trim(),
+      sheetsSyncToken: cleanToken,
     });
-    onSync(mode, check.url, tokenDraft.trim());
+    if (mode === 'push') {
+      onPushToSheets(check.url, cleanToken);
+    } else if (mode === 'pull') {
+      onPullFromSheets(check.url, cleanToken);
+    } else {
+      onMergeSheets(check.url, cleanToken);
+    }
   };
 
   const handleCopyScript = async () => {
@@ -134,36 +145,40 @@ export function SheetsSyncSection({
       </div>
 
       <div className="space-y-2.5">
-        <button
-          type="button"
-          disabled={isSyncing}
-          onClick={() => handleAction('merge')}
-          className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#1F7A6C] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#196358] disabled:opacity-60 dark:bg-[#4FB3A2] dark:text-[#0C1214] dark:hover:bg-[#5FC4B3]"
-        >
-          <RefreshCw className={`h-4 w-4 ${isSyncing ? 'animate-spin' : ''}`} />
-          {isSyncing ? 'Sincronizando...' : 'Sincronizar ahora'}
-        </button>
-
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <button
-            type="button"
-            disabled={isSyncing}
-            onClick={() => handleAction('pull')}
-            className="flex min-h-[42px] items-center justify-center gap-2 rounded-xl border border-[#D4D9E1] px-3 text-sm font-medium transition-colors hover:bg-black/5 disabled:opacity-60 dark:border-[#2D3340] dark:hover:bg-white/5"
-          >
-            <Download className="h-4 w-4" />
-            Solo leer de Sheets
-          </button>
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <button
             type="button"
             disabled={isSyncing}
             onClick={() => handleAction('push')}
-            className="flex min-h-[42px] items-center justify-center gap-2 rounded-xl border border-[#D4D9E1] px-3 text-sm font-medium transition-colors hover:bg-black/5 disabled:opacity-60 dark:border-[#2D3340] dark:hover:bg-white/5"
+            className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#1F7A6C] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#196358] disabled:opacity-60 dark:bg-[#4FB3A2] dark:text-[#0C1214] dark:hover:bg-[#5FC4B3]"
           >
             <Upload className="h-4 w-4" />
-            Enviar todo a Sheets
+            Guardar en Sheets
+          </button>
+          <button
+            type="button"
+            disabled={isSyncing}
+            onClick={() => handleAction('pull')}
+            className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-[#1F7A6C] px-4 text-sm font-semibold text-[#1F7A6C] transition-colors hover:bg-[#1F7A6C]/10 disabled:opacity-60 dark:border-[#4FB3A2] dark:text-[#4FB3A2] dark:hover:bg-[#4FB3A2]/10"
+          >
+            <Download className="h-4 w-4" />
+            Recargar desde Sheets
           </button>
         </div>
+
+        <p className="text-xs leading-relaxed text-[#5A6270] dark:text-[#9CA3AF]">
+          <strong>Guardar</strong> envía la app hacia la hoja. <strong>Recargar</strong> trae la hoja hacia la app (reemplaza lo local).
+        </p>
+
+        <button
+          type="button"
+          disabled={isSyncing}
+          onClick={() => handleAction('merge')}
+          className="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-[#D4D9E1] px-3 text-xs font-medium text-[#5A6270] transition-colors hover:bg-black/5 disabled:opacity-60 dark:border-[#2D3340] dark:text-[#9CA3AF] dark:hover:bg-white/5"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+          {isSyncing ? 'Sincronizando...' : 'Combinar ambos lados'}
+        </button>
       </div>
 
       {lastSyncLabel && !displayError && (

@@ -24,7 +24,9 @@ interface SettingsModalProps {
   data: AppData;
   isSyncing: boolean;
   syncError: string;
-  onSyncSheets: (mode: 'merge' | 'pull' | 'push', overrideUrl?: string, overrideToken?: string) => void;
+  onPushToSheets: (overrideUrl?: string, overrideToken?: string) => void;
+  onPullFromSheets: (overrideUrl?: string, overrideToken?: string) => void;
+  onMergeSheets: (overrideUrl?: string, overrideToken?: string) => void;
   onClose: () => void;
   onUpdateSettings: (patch: Partial<AppData['settings']>) => void;
   onImportItems: (items: LearningItem[], routes?: LearningRoute[]) => void;
@@ -36,7 +38,9 @@ export function SettingsModal({
   data,
   isSyncing,
   syncError,
-  onSyncSheets,
+  onPushToSheets,
+  onPullFromSheets,
+  onMergeSheets,
   onClose,
   onUpdateSettings,
   onImportItems,
@@ -306,7 +310,9 @@ export function SettingsModal({
             isSyncing={isSyncing}
             syncError={syncError}
             onUpdateSettings={onUpdateSettings}
-            onSync={onSyncSheets}
+            onPushToSheets={onPushToSheets}
+            onPullFromSheets={onPullFromSheets}
+            onMergeSheets={onMergeSheets}
           />
         </div>
       </div>
