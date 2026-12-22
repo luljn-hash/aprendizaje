@@ -1,4 +1,4 @@
-import { type AppData } from '../types';
+import { DEFAULT_AREAS, type AppData } from '../types';
 import { buildSeedData } from '../data/seedData';
 
 const STORAGE_KEY = 'mi_inventario_aprendizaje_v1';
@@ -27,6 +27,12 @@ export function loadAppData(): AppData {
         deletedItemIds: Array.isArray(parsed.settings?.deletedItemIds)
           ? parsed.settings.deletedItemIds
           : [],
+        routesUpdatedAt: parsed.settings?.routesUpdatedAt,
+        areas:
+          Array.isArray(parsed.settings?.areas) && parsed.settings.areas.length > 0
+            ? parsed.settings.areas
+            : [...DEFAULT_AREAS],
+        areasUpdatedAt: parsed.settings?.areasUpdatedAt,
         sheetsWebAppUrl: parsed.settings?.sheetsWebAppUrl || '',
         sheetsSyncToken: parsed.settings?.sheetsSyncToken || '',
         autoSyncEnabled: parsed.settings?.autoSyncEnabled ?? true,

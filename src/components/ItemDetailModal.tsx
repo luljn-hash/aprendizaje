@@ -18,6 +18,7 @@ import {
 interface ItemDetailModalProps {
   item: LearningItem;
   existingAreas: string[];
+  suggestedSubcategories?: string[];
   today: string;
   onClose: () => void;
   onUpdate: (updated: LearningItem) => void;
@@ -36,6 +37,7 @@ const RATING_LABEL = {
 export function ItemDetailModal({
   item,
   existingAreas,
+  suggestedSubcategories = [],
   today,
   onClose,
   onUpdate,
@@ -47,7 +49,8 @@ export function ItemDetailModal({
   const [draft, setDraft] = useState<LearningItem>({ ...item });
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const allAreas = Array.from(new Set([...DEFAULT_AREAS, ...existingAreas]));
+  const baseAreas = existingAreas.length > 0 ? existingAreas : DEFAULT_AREAS;
+  const allAreas = Array.from(new Set([...baseAreas, item.area].filter(Boolean)));
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -58,6 +61,7 @@ export function ItemDetailModal({
     onUpdate({
       ...draft,
       title: draft.title.trim() || item.title,
+      subcategory: (draft.subcategory || '').trim() || undefined,
       progress: Math.max(0, Math.min(100, nextProgress)),
     });
     onClose();
@@ -225,6 +229,28 @@ export function ItemDetailModal({
                 ))}
               </select>
             </div>
+          </div>
+
+          <div>
+            <label htmlFor="det-subcat" className="mb-1 block text-sm font-medium">
+              Subcategoría <span className="font-normal text-[#5A6270] dark:text-[#9CA3AF]">(opcional)</span>
+            </label>
+            <input
+              id="det-subcat"
+              type="text"
+              list="subcat-suggestions"
+              value={draft.subcategory || ''}
+              onChange={(e) => setDraft({ ...draft, subcategory: e.target.value })}
+              placeholder="Ej. Poemas, Clases, Contemporáneo, Novela..."
+              className="min-h-[44px] w-full rounded-xl border border-[#D4D9E1] bg-[#F6F7F8] px-3.5 text-sm outline-none focus:border-[#1F7A6C] dark:border-[#2D3340] dark:bg-[#0F1115] dark:focus:border-[#4FB3A2]"
+            />
+            {suggestedSubcategories.length > 0 && (
+              <datalist id="subcat-suggestions">
+                {suggestedSubcategories.map((s) => (
+                  <option key={s} value={s} />
+                ))}
+              </datalist>
+            )}
           </div>
 
           {draft.type === 'libro' ? (

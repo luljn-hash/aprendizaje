@@ -152,3 +152,91 @@ test('mergeSyncData keeps locally released items deleted and propagates tombston
   assert.equal(mergedSecond.items.some((i) => i.id === targetId), false);
   assert.ok(mergedSecond.settings.deletedItemIds?.includes(targetId));
 });
+
+test('empty routes survive Sheets serialization and deserialization', () => {
+  const seed = buildSeedData('2026-12-20');
+  seed.routes.push({
+    id: 'route-cocina',
+    area: 'Cocina',
+    description: 'Ruta recién creada sin pasos.',
+    steps: [],
+  });
+  const payload = serializeDataForSheets(seed);
+  const restored = deserializeDataFromSheets(payload, seed.settings);
+  const cocina = restored.routes.find((r) => r.id === 'route-cocina');
+  assert.ok(cocina);
+  assert.equal(cocina.area, 'Cocina');
+  assert.equal(cocina.steps.length, 0);
+});
+
+test('mergeSyncData preserves newer local edits to an existing route', () => {
+  const remote = buildSeedData('2026-12-20');
+  remote.settings.routesUpdatedAt = '2026-12-20T10:00:00.000Z';
+
+  const local = buildSeedData('2026-12-20');
+  local.settings.routesUpdatedAt = '2026-12-20T12:00:00.000Z';
+  local.routes = local.routes.map((r) =>
+    r.id === 'route-pt'
+      ? {
+          ...r,
+          steps: r.steps.map((s) =>
+            s.id === 'pt-step-2' ? { ...s, completed: true } : s,
+          ),
+        }
+      : r,
+  );
+
+  const merged = mergeSyncData(local, {
+    items: remote.items,
+    routes: remote.routes,
+    settings: remote.settings,
+  });
+  const ptStep2 = merged.routes
+    .find((r) => r.id === 'route-pt')
+    ?.steps.find((s) => s.id === 'pt-step-2');
+  assert.equal(ptStep2?.completed, true);
+});
+
+test('parseAreasList trims, splits separators, and deduplicates case-insensitively', async () => {
+  const { parseAreasList } = await import('./sheetsSync');
+  assert.deepEqual(
+    parseAreasList('Portugués, Holandés; Cocina\nportugués ,  , Filosofía'),
+    ['Portugués', 'Holandés', 'Cocina', 'Filosofía'],
+  );
+});
+
+test('categories (areas) round-trip in Ajustes sheet and respect hand-edits from Google Sheets', () => {
+  const local = buildSeedData('2026-12-20');
+  local.settings.areas = ['Portugués', 'Danza', 'Lectura'];
+  local.settings.areasUpdatedAt = '2026-12-20T10:00:00.000Z';
+
+  // Round-trip through Sheets payload
+  const serialized = serializeDataForSheets(local);
+  const areasRow = serialized.ajustes?.find((r) => r.clave === 'areas');
+  assert.equal(areasRow?.valor, 'Portugués, Danza, Lectura');
+
+  // Simulate user editing the `areas` cell directly inside Google Sheets (without changing timestamp)
+  const editedPayload = {
+    ...serialized,
+    ajustes: serialized.ajustes?.map((r) =>
+      r.clave === 'areas' ? { ...r, valor: 'Portugués, Libros, Cocina' } : r,
+    ),
+  };
+  const restored = deserializeDataFromSheets(editedPayload, local.settings);
+  assert.deepEqual(restored.settings.areas, ['Portugués', 'Libros', 'Cocina']);
+
+  const merged = mergeSyncData(local, restored);
+  assert.deepEqual(merged.settings.areas, ['Portugués', 'Libros', 'Cocina']);
+
+  // Conversely, when user edits categories locally inside the app later, local wins
+  const localEdited = {
+    ...local,
+    settings: {
+      ...local.settings,
+      areas: ['Portugués', 'Música', 'Teatro'],
+      areasUpdatedAt: '2026-12-20T12:00:00.000Z',
+    },
+  };
+  const mergedLocalWins = mergeSyncData(localEdited, restored);
+  assert.deepEqual(mergedLocalWins.settings.areas, ['Portugués', 'Música', 'Teatro']);
+});

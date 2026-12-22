@@ -23,6 +23,7 @@ export interface LearningItem {
   title: string;
   type: ItemType;
   area: string;
+  subcategory?: string;
   status: ItemStatus;
   difficulty: DifficultyLevel;
   why: string;
@@ -70,6 +71,9 @@ export interface AppSettings {
   lastWeeklyReviewDate?: string; // YYYY-MM-DD
   activeDates: string[]; // unique YYYY-MM-DD dates with activity
   deletedItemIds?: string[]; // tombstones so deleted items stay deleted on Sheets sync
+  routesUpdatedAt?: string; // ISO timestamp for last route edit
+  areas?: string[]; // customizable categories (synced with Ajustes sheet)
+  areasUpdatedAt?: string; // ISO timestamp for last local category edit
   sheetsWebAppUrl?: string;
   sheetsSyncToken?: string;
   autoSyncEnabled?: boolean;

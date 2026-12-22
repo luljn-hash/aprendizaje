@@ -10,12 +10,14 @@ interface BulkImportModalProps {
 }
 
 export function BulkImportModal({ existingAreas, onClose, onImport }: BulkImportModalProps) {
+  const allAreas = existingAreas.length > 0 ? existingAreas : DEFAULT_AREAS;
   const [rawText, setRawText] = useState('');
-  const [area, setArea] = useState('Lectura');
+  const [area, setArea] = useState(
+    allAreas.includes('Lectura') ? 'Lectura' : allAreas[0],
+  );
   const [type, setType] = useState<ItemType>('libro');
   const [error, setError] = useState('');
 
-  const allAreas = Array.from(new Set([...DEFAULT_AREAS, ...existingAreas]));
   const parsedTitles = useMemo(() => parseBulkTitles(rawText), [rawText]);
 
   const handleSubmit = (e: React.FormEvent) => {

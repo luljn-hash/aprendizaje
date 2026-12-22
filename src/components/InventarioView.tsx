@@ -8,9 +8,14 @@ import {
   type LearningItem,
 } from '../types';
 import { formatShortDateEs, getWaitingDaysLeft } from '../utils/spacedRepetition';
+import { matchesCategoryFilter } from '../utils/categories';
 
 interface InventarioViewProps {
   items: LearningItem[];
+  availableAreas?: string[];
+  areaFilter: string;
+  subcategoryFilter: string;
+  onAreaFilterChange: (area: string) => void;
   today: string;
   showSyncButton?: boolean;
   isSyncing?: boolean;
@@ -42,6 +47,10 @@ const TYPE_LABEL: Record<ItemType, string> = {
 
 export function InventarioView({
   items,
+  availableAreas = [],
+  areaFilter,
+  subcategoryFilter,
+  onAreaFilterChange,
   today,
   showSyncButton,
   isSyncing,
@@ -53,13 +62,14 @@ export function InventarioView({
 }: InventarioViewProps) {
   const [shelf, setShelf] = useState<ShelfFilter>('todo');
   const [query, setQuery] = useState('');
-  const [areaFilter, setAreaFilter] = useState('todas');
   const [typeFilter, setTypeFilter] = useState('todos');
   const [statusFilter, setStatusFilter] = useState('todos');
 
   const areas = useMemo(() => {
-    return Array.from(new Set(items.map((i) => i.area))).sort((a, b) => a.localeCompare(b, 'es'));
-  }, [items]);
+    return Array.from(new Set([...availableAreas, ...items.map((i) => i.area)])).sort((a, b) =>
+      a.localeCompare(b, 'es'),
+    );
+  }, [availableAreas, items]);
 
   const counts = useMemo(() => {
     return {
@@ -82,16 +92,16 @@ export function InventarioView({
         if (shelf === 'todo' && statusFilter !== 'todos' && item.status !== statusFilter) {
           return false;
         }
-        if (areaFilter !== 'todas' && item.area !== areaFilter) return false;
+        if (!matchesCategoryFilter(item, areaFilter, subcategoryFilter)) return false;
         if (typeFilter !== 'todos' && item.type !== typeFilter) return false;
         if (q) {
-          const hay = `${item.title} ${item.area} ${item.notes} ${item.nextStep}`.toLowerCase();
+          const hay = `${item.title} ${item.area} ${item.subcategory || ''} ${item.notes} ${item.nextStep}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
       })
       .sort((a, b) => a.title.localeCompare(b.title, 'es'));
-  }, [items, shelf, statusFilter, areaFilter, typeFilter, query]);
+  }, [items, shelf, statusFilter, areaFilter, subcategoryFilter, typeFilter, query]);
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6 pb-8">
@@ -188,7 +198,7 @@ export function InventarioView({
         <select
           aria-label="Filtrar por área"
           value={areaFilter}
-          onChange={(e) => setAreaFilter(e.target.value)}
+          onChange={(e) => onAreaFilterChange(e.target.value)}
           className="min-h-[44px] rounded-xl border border-[#D4D9E1] bg-white px-3 text-sm outline-none focus:border-[#1F7A6C] dark:border-[#2D3340] dark:bg-[#161920] dark:focus:border-[#4FB3A2]"
         >
           <option value="todas">Todas las áreas</option>
@@ -264,7 +274,8 @@ export function InventarioView({
                 >
                   <p className="truncate text-base font-medium leading-snug">{item.title}</p>
                   <p className="mt-0.5 text-sm text-[#5A6270] dark:text-[#9CA3AF]">
-                    {STATUS_LABEL[item.status]} · {item.area} · {TYPE_LABEL[item.type]} · Nivel{' '}
+                    {STATUS_LABEL[item.status]} · {item.area}
+                    {item.subcategory ? ` · ${item.subcategory}` : ` · ${TYPE_LABEL[item.type]}`} · Nivel{' '}
                     <span className="font-mono tabular-nums">{item.difficulty}/5</span>
                   </p>
                 </button>

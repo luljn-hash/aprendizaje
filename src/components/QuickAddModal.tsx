@@ -14,13 +14,12 @@ interface QuickAddModalProps {
 }
 
 export function QuickAddModal({ existingAreas, onClose, onSave }: QuickAddModalProps) {
+  const allAreas = existingAreas.length > 0 ? existingAreas : DEFAULT_AREAS;
   const [title, setTitle] = useState('');
-  const [area, setArea] = useState(existingAreas[0] || DEFAULT_AREAS[0]);
+  const [area, setArea] = useState(allAreas[0]);
   const [type, setType] = useState<ItemType>('libro');
   const [destination, setDestination] = useState<'sala_espera' | 'pausado'>('sala_espera');
   const [error, setError] = useState('');
-
-  const allAreas = Array.from(new Set([...DEFAULT_AREAS, ...existingAreas]));
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

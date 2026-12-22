@@ -1,4 +1,5 @@
 import {
+  DEFAULT_AREAS,
   type AppData,
   type AppSettings,
   type DifficultyLevel,
@@ -17,6 +18,24 @@ export interface SheetsPayload {
   rutas: Record<string, string | number>[];
   ajustes?: Record<string, string | number>[];
   updatedAt?: string;
+}
+
+/**
+ * Parses comma-, semicolon-, or newline-separated categories from a Google Sheets cell,
+ * trimming whitespace and deduplicating case-insensitively while keeping user order.
+ */
+export function parseAreasList(raw: string): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const part of raw.split(/[,;\n]+/)) {
+    const cleaned = part.trim();
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(cleaned);
+  }
+  return result;
 }
 
 export function validateSheetsUrl(raw: string): {
@@ -83,6 +102,7 @@ export function serializeDataForSheets(data: AppData): SheetsPayload {
     titulo: item.title,
     tipo: item.type,
     area: item.area,
+    subcategoria: item.subcategory || '',
     estado: item.status,
     dificultad: item.difficulty,
     por_que: item.why,
@@ -117,8 +137,26 @@ export function serializeDataForSheets(data: AppData): SheetsPayload {
     })),
   );
 
-  const rutas = data.routes.flatMap((route) =>
-    route.steps.map((step, idx) => ({
+  const rutas: Record<string, string | number>[] = data.routes.flatMap(
+    (route): Record<string, string | number>[] => {
+      if (route.steps.length === 0) {
+      return [
+        {
+          id_ruta: route.id,
+          area: route.area,
+          descripcion_ruta: route.description,
+          orden: 0,
+          id_paso: '',
+          titulo_paso: '',
+          tipo: '',
+          dificultad: '',
+          descripcion_paso: '',
+          completado: '',
+          id_elemento: '',
+        },
+      ];
+    }
+    return route.steps.map((step, idx) => ({
       id_ruta: route.id,
       area: route.area,
       descripcion_ruta: route.description,
@@ -130,15 +168,24 @@ export function serializeDataForSheets(data: AppData): SheetsPayload {
       descripcion_paso: step.description,
       completado: step.completed ? 'si' : 'no',
       id_elemento: step.itemId || '',
-    })),
-  );
+    }));
+  });
 
   const deletedIds = Array.from(new Set(data.settings.deletedItemIds || [])).slice(-500);
+  const areasList = parseAreasList(
+    (data.settings.areas && data.settings.areas.length > 0
+      ? data.settings.areas
+      : DEFAULT_AREAS
+    ).join(', '),
+  );
   const ajustes = [
     { clave: 'activeLimit', valor: data.settings.activeLimit },
     { clave: 'lastWeeklyReviewDate', valor: data.settings.lastWeeklyReviewDate || '' },
     { clave: 'activeDates', valor: data.settings.activeDates.join(',') },
     { clave: 'deletedItemIds', valor: deletedIds.join(',') },
+    { clave: 'routesUpdatedAt', valor: data.settings.routesUpdatedAt || '' },
+    { clave: 'areas', valor: areasList.join(', ') },
+    { clave: 'areasUpdatedAt', valor: data.settings.areasUpdatedAt || '' },
   ];
 
   return {
@@ -228,12 +275,12 @@ export function deserializeDataFromSheets(
     });
   }
 
-  // Parse routes grouped by route id
+  // Parse routes grouped by route id (preserve empty routes too)
   const routesMap = new Map<string, { route: LearningRoute; ordered: { order: number; step: LearningRoute['steps'][number] }[] }>();
   for (const row of rawRoutes) {
     const area = String(row.area ?? '').trim();
     const title = String(row.titulo_paso ?? '').trim();
-    if (!area || !title) continue;
+    if (!area) continue;
     const routeId =
       String(row.id_ruta ?? '').trim() || `route-${area.toLowerCase().replace(/\s+/g, '-')}`;
     if (!routesMap.has(routeId)) {
@@ -247,6 +294,7 @@ export function deserializeDataFromSheets(
         ordered: [],
       });
     }
+    if (!title) continue;
     const order = Number(row.orden) || 999;
     const completedRaw = String(row.completado ?? '').toLowerCase().trim();
     routesMap.get(routeId)!.ordered.push({
@@ -270,6 +318,7 @@ export function deserializeDataFromSheets(
 
   // Parse settings gently (never overwrite local URL/token/theme)
   const nextSettings: AppSettings = { ...currentSettings };
+  let sheetHadAreasRow = false;
   for (const row of rawSettings) {
     const key = String(row.clave ?? '').trim();
     const value = String(row.valor ?? '').trim();
@@ -296,7 +345,31 @@ export function deserializeDataFromSheets(
           .filter(Boolean),
       ]);
       nextSettings.deletedItemIds = Array.from(mergedDeleted).slice(-500);
+    } else if (key === 'routesUpdatedAt' && value) {
+      nextSettings.routesUpdatedAt = value;
+    } else if (key === 'areas' && value) {
+      const parsedAreas = parseAreasList(value);
+      if (parsedAreas.length > 0) {
+        nextSettings.areas = parsedAreas;
+        sheetHadAreasRow = true;
+      }
+    } else if (key === 'areasUpdatedAt' && value) {
+      nextSettings.areasUpdatedAt = value;
     }
+  }
+
+  // If older Sheet lacks an explicit `areas` row in Ajustes, pick up areas from items & routes too
+  if (!sheetHadAreasRow) {
+    const base =
+      currentSettings.areas && currentSettings.areas.length > 0
+        ? currentSettings.areas
+        : DEFAULT_AREAS;
+    const fromData = [
+      ...base,
+      ...items.map((i) => i.area),
+      ...routes.map((r) => r.area),
+    ];
+    nextSettings.areas = parseAreasList(fromData.join(', '));
   }
 
   return { items, routes, settings: nextSettings };
@@ -365,22 +438,61 @@ export function mergeSyncData(
     }
   }
 
-  // Merge routes: keep remote if populated, plus any local-only routes
+  // Merge routes: prefer whichever side edited routes most recently, while keeping unique routes from the other side
+  const localRoutesTs = local.settings.routesUpdatedAt || '';
+  const remoteRoutesTs = remote.settings.routesUpdatedAt || '';
+  const preferLocalRoutes = localRoutesTs > remoteRoutesTs;
   const routesMap = new Map<string, LearningRoute>();
-  for (const route of remote.routes) {
-    routesMap.set(route.id, route);
-  }
-  for (const localRoute of local.routes) {
-    if (!routesMap.has(localRoute.id)) {
-      routesMap.set(localRoute.id, localRoute);
+  if (preferLocalRoutes) {
+    for (const route of local.routes) {
+      routesMap.set(route.id, route);
+    }
+    for (const remoteRoute of remote.routes) {
+      if (!routesMap.has(remoteRoute.id)) {
+        routesMap.set(remoteRoute.id, remoteRoute);
+      }
+    }
+  } else {
+    for (const route of remote.routes) {
+      routesMap.set(route.id, route);
+    }
+    for (const localRoute of local.routes) {
+      if (!routesMap.has(localRoute.id)) {
+        routesMap.set(localRoute.id, localRoute);
+      }
     }
   }
+  const routesUpdatedAt =
+    localRoutesTs >= remoteRoutesTs
+      ? localRoutesTs || undefined
+      : remoteRoutesTs || undefined;
 
   const activeDates = Array.from(
     new Set([...local.settings.activeDates, ...remote.settings.activeDates]),
   )
     .sort()
     .slice(-90);
+
+  // Merge categories (areas): prefer local only when edited inside the app more recently;
+  // otherwise let Google Sheets win so hand-edits in the Ajustes tab flow right into the app.
+  const localAreasTs = local.settings.areasUpdatedAt || '';
+  const remoteAreasTs = remote.settings.areasUpdatedAt || '';
+  const preferLocalAreas = Boolean(localAreasTs) && localAreasTs > remoteAreasTs;
+  const mergedAreas = preferLocalAreas
+    ? local.settings.areas && local.settings.areas.length > 0
+      ? local.settings.areas
+      : remote.settings.areas && remote.settings.areas.length > 0
+        ? remote.settings.areas
+        : [...DEFAULT_AREAS]
+    : remote.settings.areas && remote.settings.areas.length > 0
+      ? remote.settings.areas
+      : local.settings.areas && local.settings.areas.length > 0
+        ? local.settings.areas
+        : [...DEFAULT_AREAS];
+  const areasUpdatedAt =
+    localAreasTs >= remoteAreasTs
+      ? localAreasTs || undefined
+      : remoteAreasTs || undefined;
 
   return {
     items: Array.from(itemsMap.values()),
@@ -394,6 +506,9 @@ export function mergeSyncData(
           : remote.settings.lastWeeklyReviewDate,
       activeDates,
       deletedItemIds,
+      routesUpdatedAt,
+      areas: mergedAreas,
+      areasUpdatedAt,
     },
   };
 }
@@ -467,7 +582,7 @@ const TOKEN = ''; // Opcional: ej. 'mi-clave-secreta'
 
 const HEADERS = {
   Inventario: [
-    'id', 'titulo', 'tipo', 'area', 'estado', 'dificultad', 'por_que',
+    'id', 'titulo', 'tipo', 'area', 'subcategoria', 'estado', 'dificultad', 'por_que',
     'definicion_terminado', 'fecha_creado', 'espera_hasta', 'fecha_inicio',
     'fecha_objetivo', 'progreso', 'pagina_actual', 'paginas_totales',
     'proximo_paso', 'notas', 'fecha_terminado', 'ultima_actividad',

@@ -9,6 +9,7 @@ import {
   Sun,
 } from 'lucide-react';
 import {
+  DEFAULT_AREAS,
   type ActiveTab,
   type AppData,
   type ItemType,
@@ -36,7 +37,9 @@ import {
   pullFromGoogleSheets,
   pushToGoogleSheets,
 } from './utils/sheetsSync';
+import { getSubcategoriesForArea } from './utils/categories';
 import { useOnlineStatus } from './hooks/usePWAInstall';
+import { CategoryTabsBar } from './components/CategoryTabsBar';
 import { HoyView } from './components/HoyView';
 import { InventarioView } from './components/InventarioView';
 import { EsperaView } from './components/EsperaView';
@@ -59,6 +62,8 @@ const NAV_ITEMS: { id: ActiveTab; label: string; icon: typeof Sun }[] = [
 export default function App() {
   const [data, setData] = useState<AppData>(() => loadAppData());
   const [activeTab, setActiveTab] = useState<ActiveTab>('hoy');
+  const [selectedArea, setSelectedArea] = useState<string>('todas');
+  const [selectedSubcategory, setSelectedSubcategory] = useState<string>('todas');
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [showBulkImport, setShowBulkImport] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -128,10 +133,29 @@ export default function App() {
     }, 3200);
   };
 
-  const existingAreas = useMemo(
-    () => Array.from(new Set(data.items.map((i) => i.area))),
-    [data.items],
+  const availableAreas = useMemo(
+    () =>
+      data.settings.areas && data.settings.areas.length > 0
+        ? data.settings.areas
+        : [...DEFAULT_AREAS],
+    [data.settings.areas],
   );
+
+  const tabAreas = useMemo(() => {
+    const merged = new Set([...availableAreas, ...data.items.map((i) => i.area)]);
+    return Array.from(merged).filter(Boolean);
+  }, [availableAreas, data.items]);
+
+  const subcategoriesForSelectedArea = useMemo(
+    () => getSubcategoriesForArea(data.items, selectedArea),
+    [data.items, selectedArea],
+  );
+
+  const handleSelectAreaTab = (area: string) => {
+    setSelectedArea(area);
+    setSelectedSubcategory('todas');
+    setActiveTab('inventario');
+  };
 
   const activeItems = useMemo(
     () => data.items.filter((i) => i.status === 'activo'),
@@ -312,7 +336,12 @@ export default function App() {
         ...prev,
         items: updatedItems,
         routes: updatedRoutes,
-        settings: markActivity(prev),
+        settings: {
+          ...markActivity(prev),
+          ...(item.routeId && item.routeStepId
+            ? { routesUpdatedAt: new Date().toISOString() }
+            : {}),
+        },
       };
     });
     showToast(`¡Lo cerraste! "${item.title}" pasa a Aprendido; te lo recordaré mañana.`);
@@ -409,7 +438,14 @@ export default function App() {
   };
 
   const handleUpdateRoutes = (routes: LearningRoute[]) => {
-    setData((prev) => ({ ...prev, routes }));
+    setData((prev) => ({
+      ...prev,
+      routes,
+      settings: {
+        ...prev.settings,
+        routesUpdatedAt: new Date().toISOString(),
+      },
+    }));
   };
 
   const handleCompleteWeeklyReview = () => {
@@ -714,6 +750,17 @@ export default function App() {
         </div>
       </header>
 
+      {/* Calm second-line category & subcategory tabs */}
+      <CategoryTabsBar
+        areas={tabAreas}
+        selectedArea={selectedArea}
+        selectedSubcategory={selectedSubcategory}
+        subcategories={subcategoriesForSelectedArea}
+        isInventoryActive={activeTab === 'inventario'}
+        onSelectArea={handleSelectAreaTab}
+        onSelectSubcategory={setSelectedSubcategory}
+      />
+
       {/* Main Content */}
       <main className="mx-auto max-w-6xl px-4 pt-5 pb-28 sm:px-6 sm:pt-7 md:pb-14">
         {activeTab === 'hoy' && (
@@ -734,6 +781,13 @@ export default function App() {
         {activeTab === 'inventario' && (
           <InventarioView
             items={data.items}
+            availableAreas={availableAreas}
+            areaFilter={selectedArea}
+            subcategoryFilter={selectedSubcategory}
+            onAreaFilterChange={(area) => {
+              setSelectedArea(area);
+              setSelectedSubcategory('todas');
+            }}
             today={today}
             showSyncButton={Boolean(data.settings.sheetsWebAppUrl)}
             isSyncing={isSyncing}
@@ -842,7 +896,7 @@ export default function App() {
       {/* Modals */}
       {showQuickAdd && (
         <QuickAddModal
-          existingAreas={existingAreas}
+          existingAreas={availableAreas}
           onClose={() => setShowQuickAdd(false)}
           onSave={handleQuickAdd}
         />
@@ -850,7 +904,7 @@ export default function App() {
 
       {showBulkImport && (
         <BulkImportModal
-          existingAreas={existingAreas}
+          existingAreas={availableAreas}
           onClose={() => setShowBulkImport(false)}
           onImport={handleBulkImport}
         />
@@ -870,7 +924,8 @@ export default function App() {
       {detailItem && (
         <ItemDetailModal
           item={detailItem}
-          existingAreas={existingAreas}
+          existingAreas={availableAreas}
+          suggestedSubcategories={getSubcategoriesForArea(data.items, detailItem.area)}
           today={today}
           onClose={() => setDetailItemId(null)}
           onUpdate={handleUpdateItem}
