@@ -9,6 +9,7 @@ import {
 } from '../types';
 import { formatShortDateEs, getWaitingDaysLeft } from '../utils/spacedRepetition';
 import { matchesCategoryFilter } from '../utils/categories';
+import { getProgressStage } from '../utils/progressStages';
 
 interface InventarioViewProps {
   items: LearningItem[];
@@ -260,7 +261,7 @@ export function InventarioView({
                     ? waitLeft > 0
                       ? `Faltan ${waitLeft} d`
                       : 'Lista para decidir'
-                    : `${item.progress}%`;
+                    : getProgressStage(item.progress).label;
 
             return (
               <div
@@ -281,7 +282,13 @@ export function InventarioView({
                 </button>
 
                 <div className="flex items-center justify-between gap-3 sm:justify-end">
-                  <span className="font-mono text-sm tabular-nums text-[#5A6270] dark:text-[#9CA3AF]">
+                  <span
+                    className={`text-sm text-[#5A6270] dark:text-[#9CA3AF] ${
+                      item.type === 'libro' && item.totalPages
+                        ? 'font-mono tabular-nums'
+                        : 'whitespace-nowrap'
+                    }`}
+                  >
                     {progressText}
                   </span>
 

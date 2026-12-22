@@ -5,13 +5,21 @@ import {
   applyReviewRating,
   calculateBookProgress,
   canActivateItem,
+  getOldItemCandidates,
   getWaitingDaysLeft,
   getWeekActivity,
   isDueForReview,
   isWaitingRoomReady,
+  pickOldItemToRemember,
   scheduleInitialReview,
   selectTodayItems,
 } from './spacedRepetition';
+import {
+  PROGRESS_STAGES,
+  getNextProgressStage,
+  getProgressStage,
+  stageIndexToProgress,
+} from './progressStages';
 import { type LearningItem } from '../types';
 
 function makeItem(overrides: Partial<LearningItem> = {}): LearningItem {
@@ -122,4 +130,46 @@ test('calculateBookProgress clamps safely', () => {
   assert.equal(calculateBookProgress(210, 840), 25);
   assert.equal(calculateBookProgress(900, 840), 100);
   assert.equal(calculateBookProgress(10, 0), 0);
+});
+
+test('progress stages map cleanly across all 5 labels', () => {
+  assert.deepEqual(
+    PROGRESS_STAGES.map((s) => s.label),
+    ['Sintiendo', 'Deconstruyendo', 'Deconstruído', 'Entendido sin ver', 'Memorizado'],
+  );
+  assert.equal(getProgressStage(0).label, 'Sintiendo');
+  assert.equal(getProgressStage(20).label, 'Deconstruyendo');
+  assert.equal(getProgressStage(45).label, 'Deconstruído');
+  assert.equal(getProgressStage(75).label, 'Entendido sin ver');
+  assert.equal(getProgressStage(100).label, 'Memorizado');
+
+  assert.equal(stageIndexToProgress(2), 50);
+  assert.equal(getNextProgressStage(0).label, 'Deconstruyendo');
+  assert.equal(getNextProgressStage(75).label, 'Memorizado');
+  assert.equal(getNextProgressStage(100).label, 'Memorizado');
+});
+
+test('getOldItemCandidates and pickOldItemToRemember order by age and skip active/due items', () => {
+  const items = [
+    makeItem({ id: 'active-old', status: 'activo', createdAt: '2025-01-01' }),
+    makeItem({ id: 'waiting-old', status: 'sala_espera', createdAt: '2025-01-01' }),
+    makeItem({ id: 'due-review', status: 'terminado', createdAt: '2025-01-01', nextReviewDate: '2026-12-20' }),
+    makeItem({ id: 'old-paused', status: 'pausado', createdAt: '2026-06-01' }),
+    makeItem({ id: 'newer-paused', status: 'pausado', createdAt: '2026-12-10' }),
+    makeItem({ id: 'old-done', status: 'dominado', createdAt: '2026-01-01', lastActivityDate: '2026-08-01' }),
+  ];
+
+  const candidates = getOldItemCandidates(items, '2026-12-22');
+  assert.deepEqual(
+    candidates.map((c) => c.item.id),
+    ['old-paused', 'old-done', 'newer-paused'],
+  );
+  assert.ok(candidates[0].ageDays > candidates[1].ageDays);
+  assert.ok(candidates[1].ageDays > candidates[2].ageDays);
+
+  const first = pickOldItemToRemember(items, '2026-12-22', 0);
+  const second = pickOldItemToRemember(items, '2026-12-22', 1);
+  assert.ok(first && second);
+  assert.equal(first.totalCandidates, 3);
+  assert.notEqual(first.item.id, second.item.id);
 });

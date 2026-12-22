@@ -4,21 +4,29 @@ import { DEFAULT_AREAS, ITEM_TYPES, type ItemType } from '../types';
 
 interface QuickAddModalProps {
   existingAreas: string[];
+  activeCount?: number;
+  activeLimit?: number;
   onClose: () => void;
   onSave: (payload: {
     title: string;
     area: string;
     type: ItemType;
-    destination: 'sala_espera' | 'pausado';
+    destination: 'sala_espera' | 'pausado' | 'activo';
   }) => void;
 }
 
-export function QuickAddModal({ existingAreas, onClose, onSave }: QuickAddModalProps) {
+export function QuickAddModal({
+  existingAreas,
+  activeCount = 0,
+  activeLimit = 5,
+  onClose,
+  onSave,
+}: QuickAddModalProps) {
   const allAreas = existingAreas.length > 0 ? existingAreas : DEFAULT_AREAS;
   const [title, setTitle] = useState('');
   const [area, setArea] = useState(allAreas[0]);
   const [type, setType] = useState<ItemType>('libro');
-  const [destination, setDestination] = useState<'sala_espera' | 'pausado'>('sala_espera');
+  const [destination, setDestination] = useState<'sala_espera' | 'pausado' | 'activo'>('sala_espera');
   const [error, setError] = useState('');
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -48,7 +56,14 @@ export function QuickAddModal({ existingAreas, onClose, onSave }: QuickAddModalP
               Guardar sin prisa
             </h2>
             <p className="mt-1 text-sm text-[#5A6270] dark:text-[#9CA3AF]">
-              Solo tres campos. {destination === 'sala_espera' ? 'Esperará 7 días antes de activarse.' : 'Entrará pausado en tu estantería.'}
+              Solo tres campos.{' '}
+              {destination === 'sala_espera'
+                ? 'Esperará 7 días antes de activarse.'
+                : destination === 'activo'
+                  ? activeCount >= activeLimit
+                    ? `Entrará directo a activos (llevas ${activeCount}/${activeLimit}).`
+                    : 'Entrará directo a tus cosas activas.'
+                  : 'Entrará pausado en tu estantería.'}
             </p>
           </div>
           <button
@@ -119,28 +134,42 @@ export function QuickAddModal({ existingAreas, onClose, onSave }: QuickAddModalP
             </div>
           </div>
 
-          <div className="flex items-center gap-2 pt-1 text-sm">
+          <div className="grid grid-cols-3 gap-2 pt-1 text-sm">
+            <button
+              type="button"
+              onClick={() => setDestination('activo')}
+              aria-pressed={destination === 'activo'}
+              className={`min-h-[40px] rounded-lg border px-2 text-xs font-medium whitespace-nowrap transition-colors ${
+                destination === 'activo'
+                  ? 'border-[#1F7A6C] bg-[#1F7A6C]/10 text-[#1F7A6C] dark:border-[#4FB3A2] dark:bg-[#4FB3A2]/15 dark:text-[#4FB3A2]'
+                  : 'border-[#E4E7EC] text-[#5A6270] hover:bg-black/5 dark:border-[#252A35] dark:text-[#9CA3AF] dark:hover:bg-white/5'
+              }`}
+            >
+              Activo
+            </button>
             <button
               type="button"
               onClick={() => setDestination('sala_espera')}
-              className={`min-h-[40px] flex-1 rounded-lg border px-3 text-xs font-medium whitespace-nowrap transition-colors ${
+              aria-pressed={destination === 'sala_espera'}
+              className={`min-h-[40px] rounded-lg border px-2 text-xs font-medium whitespace-nowrap transition-colors ${
                 destination === 'sala_espera'
                   ? 'border-[#1F7A6C] bg-[#1F7A6C]/10 text-[#1F7A6C] dark:border-[#4FB3A2] dark:bg-[#4FB3A2]/15 dark:text-[#4FB3A2]'
                   : 'border-[#E4E7EC] text-[#5A6270] hover:bg-black/5 dark:border-[#252A35] dark:text-[#9CA3AF] dark:hover:bg-white/5'
               }`}
             >
-              Sala de espera (7 días)
+              Espera (7d)
             </button>
             <button
               type="button"
               onClick={() => setDestination('pausado')}
-              className={`min-h-[40px] flex-1 rounded-lg border px-3 text-xs font-medium whitespace-nowrap transition-colors ${
+              aria-pressed={destination === 'pausado'}
+              className={`min-h-[40px] rounded-lg border px-2 text-xs font-medium whitespace-nowrap transition-colors ${
                 destination === 'pausado'
                   ? 'border-[#1F7A6C] bg-[#1F7A6C]/10 text-[#1F7A6C] dark:border-[#4FB3A2] dark:bg-[#4FB3A2]/15 dark:text-[#4FB3A2]'
                   : 'border-[#E4E7EC] text-[#5A6270] hover:bg-black/5 dark:border-[#252A35] dark:text-[#9CA3AF] dark:hover:bg-white/5'
               }`}
             >
-              Estantería (pausado)
+              Estantería
             </button>
           </div>
 

@@ -11,6 +11,7 @@ import {
 } from '../types';
 import { rowToLearningItem } from './importers';
 import { formatLocalDate, generateId } from './spacedRepetition';
+import { formatSubcategoriesMap, parseSubcategoriesMap } from './categories';
 
 export interface SheetsPayload {
   inventario: Record<string, string | number>[];
@@ -186,6 +187,10 @@ export function serializeDataForSheets(data: AppData): SheetsPayload {
     { clave: 'routesUpdatedAt', valor: data.settings.routesUpdatedAt || '' },
     { clave: 'areas', valor: areasList.join(', ') },
     { clave: 'areasUpdatedAt', valor: data.settings.areasUpdatedAt || '' },
+    {
+      clave: 'subcategorias',
+      valor: formatSubcategoriesMap(data.settings.subcategoriesByArea),
+    },
   ];
 
   return {
@@ -355,6 +360,8 @@ export function deserializeDataFromSheets(
       }
     } else if (key === 'areasUpdatedAt' && value) {
       nextSettings.areasUpdatedAt = value;
+    } else if (key === 'subcategorias') {
+      nextSettings.subcategoriesByArea = parseSubcategoriesMap(value);
     }
   }
 
@@ -493,6 +500,9 @@ export function mergeSyncData(
     localAreasTs >= remoteAreasTs
       ? localAreasTs || undefined
       : remoteAreasTs || undefined;
+  const mergedSubcategories = preferLocalAreas
+    ? local.settings.subcategoriesByArea ?? remote.settings.subcategoriesByArea ?? {}
+    : remote.settings.subcategoriesByArea ?? local.settings.subcategoriesByArea ?? {};
 
   return {
     items: Array.from(itemsMap.values()),
@@ -509,6 +519,7 @@ export function mergeSyncData(
       routesUpdatedAt,
       areas: mergedAreas,
       areasUpdatedAt,
+      subcategoriesByArea: mergedSubcategories,
     },
   };
 }

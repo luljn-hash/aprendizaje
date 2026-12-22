@@ -38,6 +38,7 @@ import {
   pushToGoogleSheets,
 } from './utils/sheetsSync';
 import { getSubcategoriesForArea } from './utils/categories';
+import { getNextProgressStage } from './utils/progressStages';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 import { CategoryTabsBar } from './components/CategoryTabsBar';
 import { HoyView } from './components/HoyView';
@@ -147,14 +148,95 @@ export default function App() {
   }, [availableAreas, data.items]);
 
   const subcategoriesForSelectedArea = useMemo(
-    () => getSubcategoriesForArea(data.items, selectedArea),
-    [data.items, selectedArea],
+    () =>
+      getSubcategoriesForArea(
+        data.items,
+        selectedArea,
+        data.settings.subcategoriesByArea,
+      ),
+    [data.items, selectedArea, data.settings.subcategoriesByArea],
   );
 
   const handleSelectAreaTab = (area: string) => {
     setSelectedArea(area);
     setSelectedSubcategory('todas');
     setActiveTab('inventario');
+  };
+
+  const handleCreateArea = (rawName: string) => {
+    const cleaned = rawName.trim();
+    if (!cleaned) return;
+    const existing = tabAreas.find(
+      (a) => a.trim().toLowerCase() === cleaned.toLowerCase(),
+    );
+    if (existing) {
+      handleSelectAreaTab(existing);
+      showToast(`Ya existe «${existing}».`);
+      return;
+    }
+    const stamp = new Date().toISOString();
+    setData((prev) => {
+      const base =
+        prev.settings.areas && prev.settings.areas.length > 0
+          ? prev.settings.areas
+          : [...DEFAULT_AREAS];
+      const alreadyInSettings = base.some(
+        (a) => a.trim().toLowerCase() === cleaned.toLowerCase(),
+      );
+      return {
+        ...prev,
+        settings: {
+          ...prev.settings,
+          areas: alreadyInSettings ? base : [...base, cleaned],
+          areasUpdatedAt: stamp,
+        },
+      };
+    });
+    setSelectedArea(cleaned);
+    setSelectedSubcategory('todas');
+    setActiveTab('inventario');
+    showToast(`Categoría «${cleaned}» creada.`);
+  };
+
+  const handleCreateSubcategory = (area: string, rawName: string) => {
+    const cleaned = rawName.trim();
+    if (!cleaned || area === 'todas') return;
+    const currentSubs = getSubcategoriesForArea(
+      data.items,
+      area,
+      data.settings.subcategoriesByArea,
+    );
+    const existing = currentSubs.find(
+      (s) => s.trim().toLowerCase() === cleaned.toLowerCase(),
+    );
+    if (existing) {
+      setSelectedSubcategory(existing);
+      showToast(`Ya existe «${existing}» en ${area}.`);
+      return;
+    }
+    const stamp = new Date().toISOString();
+    setData((prev) => {
+      const prevMap = { ...(prev.settings.subcategoriesByArea || {}) };
+      const matchedKey =
+        Object.keys(prevMap).find(
+          (k) => k.trim().toLowerCase() === area.trim().toLowerCase(),
+        ) || area;
+      const list = prevMap[matchedKey] ? [...prevMap[matchedKey]] : [];
+      if (!list.some((s) => s.trim().toLowerCase() === cleaned.toLowerCase())) {
+        list.push(cleaned);
+      }
+      prevMap[matchedKey] = list;
+      return {
+        ...prev,
+        settings: {
+          ...prev.settings,
+          subcategoriesByArea: prevMap,
+          areasUpdatedAt: stamp,
+        },
+      };
+    });
+    setSelectedSubcategory(cleaned);
+    showToast(`Subcategoría «${cleaned}» agregada a ${area}.`);
   };
 
   const activeItems = useMemo(
@@ -176,7 +258,7 @@ export default function App() {
     title: string;
     area: string;
     type: ItemType;
-    destination: 'sala_espera' | 'pausado';
+    destination: 'sala_espera' | 'pausado' | 'activo';
   }) => {
     const newItem: LearningItem = {
       id: generateId('item'),
@@ -190,6 +272,8 @@ export default function App() {
       createdAt: today,
       waitingUntil:
         payload.destination === 'sala_espera' ? computeWaitingUntil(today) : undefined,
+      startedAt: payload.destination === 'activo' ? today : undefined,
+      lastActivityDate: payload.destination === 'activo' ? today : undefined,
       progress: 0,
       nextStep: '',
       notes: '',
@@ -200,12 +284,15 @@ export default function App() {
     setData((prev) => ({
       ...prev,
       items: [newItem, ...prev.items],
+      settings: payload.destination === 'activo' ? markActivity(prev) : prev.settings,
     }));
     setShowQuickAdd(false);
     showToast(
       payload.destination === 'sala_espera'
         ? 'Guardado en Sala de espera (7 días).'
-        : 'Guardado pausado en tu estantería.',
+        : payload.destination === 'activo'
+          ? 'Agregado directo a tus activos.'
+          : 'Guardado pausado en tu estantería.',
     );
   };
 
@@ -277,11 +364,13 @@ export default function App() {
   };
 
   const handleAdvanceProgress = (item: LearningItem) => {
+    const isBook = Boolean(item.type === 'libro' && item.totalPages && item.totalPages > 0);
+    const nextStage = isBook ? null : getNextProgressStage(item.progress);
     setData((prev) => ({
       ...prev,
       items: prev.items.map((i) => {
         if (i.id !== item.id) return i;
-        if (i.type === 'libro' && i.totalPages && i.totalPages > 0) {
+        if (isBook && i.totalPages) {
           const nextPage = Math.min(i.totalPages, (i.currentPage || 0) + 10);
           return {
             ...i,
@@ -292,13 +381,28 @@ export default function App() {
         }
         return {
           ...i,
-          progress: Math.min(100, i.progress + 10),
+          progress: getNextProgressStage(i.progress).value,
           lastActivityDate: today,
         };
       }),
       settings: markActivity(prev),
     }));
-    showToast('Bien hecho. Un paso más sumado hoy.');
+    showToast(
+      nextStage
+        ? `Bien hecho. Ahora está en «${nextStage.label}».`
+        : 'Bien hecho. Un paso más sumado hoy.',
+    );
+  };
+
+  const handleAcknowledgeOldItem = (item: LearningItem) => {
+    setData((prev) => ({
+      ...prev,
+      items: prev.items.map((i) =>
+        i.id === item.id ? { ...i, lastActivityDate: today } : i,
+      ),
+      settings: markActivity(prev),
+    }));
+    showToast(`Recordado «${item.title}». Volverá al baúl por un tiempo.`);
   };
 
   const handleMarkComplete = (item: LearningItem) => {
@@ -759,6 +863,8 @@ export default function App() {
         isInventoryActive={activeTab === 'inventario'}
         onSelectArea={handleSelectAreaTab}
         onSelectSubcategory={setSelectedSubcategory}
+        onCreateArea={handleCreateArea}
+        onCreateSubcategory={handleCreateSubcategory}
       />
 
       {/* Main Content */}
@@ -774,6 +880,8 @@ export default function App() {
             onMarkComplete={handleMarkComplete}
             onPauseItem={handlePauseItem}
             onOpenDetail={(item) => setDetailItemId(item.id)}
+            onRequestActivate={(item) => setCommitTarget(item)}
+            onAcknowledgeOldItem={handleAcknowledgeOldItem}
             onNavigate={setActiveTab}
           />
         )}
@@ -897,6 +1005,8 @@ export default function App() {
       {showQuickAdd && (
         <QuickAddModal
           existingAreas={availableAreas}
+          activeCount={activeItems.length}
+          activeLimit={data.settings.activeLimit}
           onClose={() => setShowQuickAdd(false)}
           onSave={handleQuickAdd}
         />
@@ -925,7 +1035,11 @@ export default function App() {
         <ItemDetailModal
           item={detailItem}
           existingAreas={availableAreas}
-          suggestedSubcategories={getSubcategoriesForArea(data.items, detailItem.area)}
+          suggestedSubcategories={getSubcategoriesForArea(
+            data.items,
+            detailItem.area,
+            data.settings.subcategoriesByArea,
+          )}
           today={today}
           onClose={() => setDetailItemId(null)}
           onUpdate={handleUpdateItem}

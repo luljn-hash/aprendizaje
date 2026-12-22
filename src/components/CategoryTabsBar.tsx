@@ -1,3 +1,6 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Check, Plus, X } from 'lucide-react';
+
 interface CategoryTabsBarProps {
   areas: string[];
   selectedArea: string;
@@ -6,6 +9,8 @@ interface CategoryTabsBarProps {
   isInventoryActive: boolean;
   onSelectArea: (area: string) => void;
   onSelectSubcategory: (subcategory: string) => void;
+  onCreateArea: (name: string) => void;
+  onCreateSubcategory: (area: string, name: string) => void;
 }
 
 export function CategoryTabsBar({
@@ -16,9 +21,53 @@ export function CategoryTabsBar({
   isInventoryActive,
   onSelectArea,
   onSelectSubcategory,
+  onCreateArea,
+  onCreateSubcategory,
 }: CategoryTabsBarProps) {
-  const showSubRow =
-    isInventoryActive && selectedArea !== 'todas' && subcategories.length > 0;
+  const [addingArea, setAddingArea] = useState(false);
+  const [newAreaName, setNewAreaName] = useState('');
+  const [addingSub, setAddingSub] = useState(false);
+  const [newSubName, setNewSubName] = useState('');
+
+  const areaFormRef = useRef<HTMLFormElement | null>(null);
+  const subFormRef = useRef<HTMLFormElement | null>(null);
+
+  const showSubRow = isInventoryActive && selectedArea !== 'todas';
+
+  useEffect(() => {
+    setAddingSub(false);
+    setNewSubName('');
+  }, [selectedArea]);
+
+  useEffect(() => {
+    if (addingArea && areaFormRef.current) {
+      areaFormRef.current.scrollIntoView({ behavior: 'smooth', inline: 'end', block: 'nearest' });
+    }
+  }, [addingArea]);
+
+  useEffect(() => {
+    if (addingSub && subFormRef.current) {
+      subFormRef.current.scrollIntoView({ behavior: 'smooth', inline: 'end', block: 'nearest' });
+    }
+  }, [addingSub]);
+
+  const submitArea = (e: FormEvent) => {
+    e.preventDefault();
+    const cleaned = newAreaName.trim();
+    if (!cleaned) return;
+    onCreateArea(cleaned);
+    setNewAreaName('');
+    setAddingArea(false);
+  };
+
+  const submitSub = (e: FormEvent) => {
+    e.preventDefault();
+    const cleaned = newSubName.trim();
+    if (!cleaned || selectedArea === 'todas') return;
+    onCreateSubcategory(selectedArea, cleaned);
+    setNewSubName('');
+    setAddingSub(false);
+  };
 
   return (
     <div className="border-b border-[#E4E7EC] bg-[#F6F7F8] dark:border-[#1E222C] dark:bg-[#0F1115]">
@@ -66,9 +115,64 @@ export function CategoryTabsBar({
             </button>
           );
         })}
+
+        {addingArea ? (
+          <form
+            ref={areaFormRef}
+            onSubmit={submitArea}
+            className="flex shrink-0 items-center gap-1 py-1"
+          >
+            <input
+              type="text"
+              value={newAreaName}
+              onChange={(e) => setNewAreaName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setAddingArea(false);
+                  setNewAreaName('');
+                }
+              }}
+              placeholder="Ej. Cocina"
+              aria-label="Nombre de la nueva categoría"
+              autoFocus
+              maxLength={40}
+              className="h-8 w-32 rounded-lg border border-[#1F7A6C]/60 bg-white px-2.5 text-sm text-[#181B22] placeholder:text-[#8E96A4] focus:outline-none focus:ring-2 focus:ring-[#1F7A6C]/30 sm:w-36 dark:border-[#4FB3A2]/50 dark:bg-[#161920] dark:text-white dark:focus:ring-[#4FB3A2]/30"
+            />
+            <button
+              type="submit"
+              aria-label="Guardar categoría"
+              disabled={!newAreaName.trim()}
+              className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#1F7A6C] text-white transition-colors hover:bg-[#196358] disabled:opacity-40 dark:bg-[#4FB3A2] dark:text-[#0C1214] dark:hover:bg-[#5FC4B3]"
+            >
+              <Check className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              aria-label="Cancelar nueva categoría"
+              onClick={() => {
+                setAddingArea(false);
+                setNewAreaName('');
+              }}
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-[#5A6270] transition-colors hover:bg-black/5 hover:text-[#181B22] dark:text-[#9CA3AF] dark:hover:bg-white/5 dark:hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </form>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setAddingArea(true)}
+            aria-label="Nueva categoría"
+            title="Nueva categoría"
+            className="flex min-h-[42px] shrink-0 items-center gap-1 whitespace-nowrap px-1 text-xs font-medium text-[#5A6270] transition-colors hover:text-[#1F7A6C] dark:text-[#8E96A4] dark:hover:text-[#4FB3A2]"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Categoría</span>
+          </button>
+        )}
       </nav>
 
-      {/* Secondary subcategory strip (only shown when a specific category is selected) */}
+      {/* Secondary subcategory strip (shown whenever a specific category is selected) */}
       {showSubRow && (
         <nav
           aria-label={`Subcategorías de ${selectedArea}`}
@@ -113,6 +217,61 @@ export function CategoryTabsBar({
                 </button>
               );
             })}
+
+            {addingSub ? (
+              <form
+                ref={subFormRef}
+                onSubmit={submitSub}
+                className="flex shrink-0 items-center gap-1 py-1"
+              >
+                <input
+                  type="text"
+                  value={newSubName}
+                  onChange={(e) => setNewSubName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      setAddingSub(false);
+                      setNewSubName('');
+                    }
+                  }}
+                  placeholder="Ej. Clases"
+                  aria-label={`Nombre de la nueva subcategoría para ${selectedArea}`}
+                  autoFocus
+                  maxLength={40}
+                  className="h-7 w-32 rounded-lg border border-[#1F7A6C]/60 bg-white px-2.5 text-xs text-[#181B22] placeholder:text-[#8E96A4] focus:outline-none focus:ring-2 focus:ring-[#1F7A6C]/30 sm:w-36 dark:border-[#4FB3A2]/50 dark:bg-[#161920] dark:text-white dark:focus:ring-[#4FB3A2]/30"
+                />
+                <button
+                  type="submit"
+                  aria-label="Guardar subcategoría"
+                  disabled={!newSubName.trim()}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#1F7A6C] text-white transition-colors hover:bg-[#196358] disabled:opacity-40 dark:bg-[#4FB3A2] dark:text-[#0C1214] dark:hover:bg-[#5FC4B3]"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Cancelar nueva subcategoría"
+                  onClick={() => {
+                    setAddingSub(false);
+                    setNewSubName('');
+                  }}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg text-[#5A6270] transition-colors hover:bg-black/5 hover:text-[#181B22] dark:text-[#9CA3AF] dark:hover:bg-white/5 dark:hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </form>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setAddingSub(true)}
+                aria-label={`Nueva subcategoría en ${selectedArea}`}
+                title="Nueva subcategoría"
+                className="flex min-h-[38px] shrink-0 items-center gap-1 whitespace-nowrap px-1 text-xs font-medium text-[#5A6270] transition-colors hover:text-[#1F7A6C] dark:text-[#8E96A4] dark:hover:text-[#4FB3A2]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Subcategoría</span>
+              </button>
+            )}
           </div>
         </nav>
       )}

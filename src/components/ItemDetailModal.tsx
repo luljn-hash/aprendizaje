@@ -14,6 +14,11 @@ import {
   formatShortDateEs,
   getWaitingDaysLeft,
 } from '../utils/spacedRepetition';
+import {
+  PROGRESS_STAGES,
+  getProgressStage,
+  stageIndexToProgress,
+} from '../utils/progressStages';
 
 interface ItemDetailModalProps {
   item: LearningItem;
@@ -297,24 +302,58 @@ export function ItemDetailModal({
               </div>
             </div>
           ) : (
-            <div>
-              <label htmlFor="det-progress" className="mb-1 flex items-center justify-between text-sm font-medium">
-                <span>Progreso</span>
-                <span className="font-mono tabular-nums text-[#5A6270] dark:text-[#9CA3AF]">
-                  {draft.progress}%
-                </span>
-              </label>
-              <input
-                id="det-progress"
-                type="range"
-                min={0}
-                max={100}
-                step={5}
-                value={draft.progress}
-                onChange={(e) => setDraft({ ...draft, progress: Number(e.target.value) })}
-                className="w-full accent-[#1F7A6C] dark:accent-[#4FB3A2]"
-              />
-            </div>
+            (() => {
+              const currentStage = getProgressStage(draft.progress);
+              return (
+                <div className="space-y-2">
+                  <label
+                    htmlFor="det-progress"
+                    className="flex items-center justify-between text-sm font-medium"
+                  >
+                    <span>Estado de aprendizaje</span>
+                    <span className="font-medium text-[#1F7A6C] dark:text-[#4FB3A2]">
+                      {currentStage.label}
+                    </span>
+                  </label>
+                  <input
+                    id="det-progress"
+                    type="range"
+                    min={0}
+                    max={PROGRESS_STAGES.length - 1}
+                    step={1}
+                    value={currentStage.index}
+                    aria-valuetext={currentStage.label}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        progress: stageIndexToProgress(Number(e.target.value)),
+                      })
+                    }
+                    className="w-full cursor-pointer accent-[#1F7A6C] dark:accent-[#4FB3A2]"
+                  />
+                  <div className="grid grid-cols-5 gap-1 pt-0.5">
+                    {PROGRESS_STAGES.map((stage) => {
+                      const isSelected = stage.index === currentStage.index;
+                      return (
+                        <button
+                          key={stage.value}
+                          type="button"
+                          onClick={() => setDraft({ ...draft, progress: stage.value })}
+                          aria-pressed={isSelected}
+                          className={`rounded-lg px-1 py-1.5 text-center text-[10px] leading-tight transition-colors sm:text-[11px] ${
+                            isSelected
+                              ? 'bg-[#1F7A6C]/12 font-semibold text-[#1F7A6C] dark:bg-[#4FB3A2]/15 dark:text-[#4FB3A2]'
+                              : 'text-[#5A6270] hover:bg-black/5 hover:text-[#181B22] dark:text-[#9CA3AF] dark:hover:bg-white/5 dark:hover:text-white'
+                          }`}
+                        >
+                          {stage.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()
           )}
 
           <div>

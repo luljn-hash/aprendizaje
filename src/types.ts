@@ -73,7 +73,8 @@ export interface AppSettings {
   deletedItemIds?: string[]; // tombstones so deleted items stay deleted on Sheets sync
   routesUpdatedAt?: string; // ISO timestamp for last route edit
   areas?: string[]; // customizable categories (synced with Ajustes sheet)
-  areasUpdatedAt?: string; // ISO timestamp for last local category edit
+  subcategoriesByArea?: Record<string, string[]>; // custom subcategories per category
+  areasUpdatedAt?: string; // ISO timestamp for last local category/subcategory edit
   sheetsWebAppUrl?: string;
   sheetsSyncToken?: string;
   autoSyncEnabled?: boolean;

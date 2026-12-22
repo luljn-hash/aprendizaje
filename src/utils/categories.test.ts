@@ -1,12 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  formatSubcategoriesMap,
   getItemSubcategoryLabel,
   getSubcategoriesForArea,
   matchesCategoryFilter,
+  parseSubcategoriesMap,
 } from './categories';
 import { rowToLearningItem } from './importers';
-import { deserializeDataFromSheets, serializeDataForSheets } from './sheetsSync';
+import {
+  deserializeDataFromSheets,
+  mergeSyncData,
+  serializeDataForSheets,
+} from './sheetsSync';
 import { buildSeedData } from '../data/seedData';
 
 test('getSubcategoriesForArea lists sorted unique subcategories and falls back to type label', () => {
@@ -20,6 +26,38 @@ test('getSubcategoriesForArea lists sorted unique subcategories and falls back t
   // Untagged item falls back to type label cleanly
   const fallback = getItemSubcategoryLabel({ type: 'poema', subcategory: '' });
   assert.equal(fallback, 'Poema');
+});
+
+test('getSubcategoriesForArea merges user-created subcategories case-insensitively', () => {
+  const seed = buildSeedData('2026-12-22');
+  const customMap = {
+    portugués: ['poemas', 'Clases', 'Canciones'],
+    Cocina: ['Postres'],
+  };
+  assert.deepEqual(getSubcategoriesForArea(seed.items, 'Portugués', customMap), [
+    'Canciones',
+    'Clases',
+    'Poemas',
+    'Vocabulario',
+  ]);
+  assert.deepEqual(getSubcategoriesForArea(seed.items, 'Cocina', customMap), ['Postres']);
+});
+
+test('formatSubcategoriesMap and parseSubcategoriesMap round-trip cleanly', () => {
+  const formatted = formatSubcategoriesMap({
+    Portugués: ['Poemas', 'Clases', 'poemas'],
+    Danza: ['Piso y espirales', 'Contemporáneo'],
+    Vacía: [],
+  });
+  assert.equal(
+    formatted,
+    'Portugués: Poemas, Clases | Danza: Piso y espirales, Contemporáneo',
+  );
+  const parsed = parseSubcategoriesMap(formatted);
+  assert.deepEqual(parsed, {
+    Portugués: ['Poemas', 'Clases'],
+    Danza: ['Piso y espirales', 'Contemporáneo'],
+  });
 });
 
 test('matchesCategoryFilter filters accurately by area and subcategory', () => {
@@ -36,10 +74,56 @@ test('matchesCategoryFilter filters accurately by area and subcategory', () => {
   assert.equal(ptAll.length, 3);
 });
 
-test('subcategoria round-trips through Google Sheets serialization and row import', () => {
+test('subcategoria and Ajustes subcategorias round-trip and respect Sheets hand-edits', () => {
   const seed = buildSeedData('2026-12-22');
+  seed.settings.subcategoriesByArea = {
+    Portugués: ['Clases', 'Poemas'],
+    Cocina: ['Postres'],
+  };
+  seed.settings.areasUpdatedAt = '2026-12-22T10:00:00.000Z';
+
   const payload = serializeDataForSheets(seed);
+  const subRow = payload.ajustes?.find((r) => r.clave === 'subcategorias');
+  assert.equal(subRow?.valor, 'Portugués: Clases, Poemas | Cocina: Postres');
+
   const restored = deserializeDataFromSheets(payload, seed.settings);
+  assert.deepEqual(restored.settings.subcategoriesByArea, {
+    Portugués: ['Clases', 'Poemas'],
+    Cocina: ['Postres'],
+  });
+
+  // Hand-edit in Google Sheets (same or empty timestamp) wins over local
+  const editedRemote = deserializeDataFromSheets(
+    {
+      ...payload,
+      ajustes: (payload.ajustes || []).map((r) =>
+        r.clave === 'subcategorias'
+          ? { ...r, valor: 'Portugués: Clases, Poemas, podcasts' }
+          : r.clave === 'areasUpdatedAt'
+            ? { ...r, valor: '2026-12-22T10:00:00.000Z' }
+            : r,
+      ),
+    },
+    seed.settings,
+  );
+  const merged = mergeSyncData(seed, editedRemote);
+  assert.deepEqual(merged.settings.subcategoriesByArea, {
+    Portugués: ['Clases', 'Poemas', 'podcasts'],
+  });
+
+  // Newer local edit wins over older remote
+  const localNewer = {
+    ...seed,
+    settings: {
+      ...seed.settings,
+      subcategoriesByArea: { Cocina: ['Panadería'] },
+      areasUpdatedAt: '2026-12-22T12:00:00.000Z',
+    },
+  };
+  const mergedLocalWins = mergeSyncData(localNewer, editedRemote);
+  assert.deepEqual(mergedLocalWins.settings.subcategoriesByArea, {
+    Cocina: ['Panadería'],
+  });
 
   const tabacaria = restored.items.find((i) => i.id === 'seed-poema-active');
   assert.equal(tabacaria?.subcategory, 'Poemas');

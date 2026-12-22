@@ -16,23 +16,51 @@ export function getItemSubcategoryLabel(item: Pick<LearningItem, 'subcategory' |
   return TYPE_LABELS[item.type] || 'Otro';
 }
 
+function getCustomSubcategories(
+  area: string,
+  customMap?: Record<string, string[]>,
+): string[] {
+  if (!customMap) return [];
+  const target = area.trim().toLowerCase();
+  const found: string[] = [];
+  for (const [key, list] of Object.entries(customMap)) {
+    if (key.trim().toLowerCase() === target && Array.isArray(list)) {
+      found.push(...list);
+    }
+  }
+  return found;
+}
+
 /**
- * Returns sorted unique subcategory tab labels for items belonging to the given area.
- * Uses case-insensitive deduplication while preserving the user's preferred casing.
+ * Returns sorted unique subcategory tab labels for the given area,
+ * combining user-created subcategories with labels from existing items.
  */
-export function getSubcategoriesForArea(items: LearningItem[], area: string): string[] {
+export function getSubcategoriesForArea(
+  items: LearningItem[],
+  area: string,
+  customMap?: Record<string, string[]>,
+): string[] {
   const target = area.trim().toLowerCase();
   if (!target || target === 'todas') return [];
   const seen = new Set<string>();
   const labels: string[] = [];
 
-  for (const item of items) {
-    if (item.area.trim().toLowerCase() !== target) continue;
-    const label = getItemSubcategoryLabel(item);
+  const pushUnique = (raw: string) => {
+    const label = raw.trim();
+    if (!label) return;
     const key = label.toLowerCase();
-    if (seen.has(key)) continue;
+    if (seen.has(key)) return;
     seen.add(key);
     labels.push(label);
+  };
+
+  for (const item of items) {
+    if (item.area.trim().toLowerCase() !== target) continue;
+    pushUnique(getItemSubcategoryLabel(item));
+  }
+
+  for (const custom of getCustomSubcategories(area, customMap)) {
+    pushUnique(custom);
   }
 
   return labels.sort((a, b) => a.localeCompare(b, 'es'));
@@ -54,4 +82,63 @@ export function matchesCategoryFilter(
     if (label.toLowerCase() !== subcategory.trim().toLowerCase()) return false;
   }
   return true;
+}
+
+/**
+ * Formats subcategoriesByArea as a human-readable string for Google Sheets Ajustes tab.
+ * Example: "Portugués: Poemas, Clases | Danza: Piso y espirales, Contemporáneo"
+ */
+export function formatSubcategoriesMap(
+  map?: Record<string, string[]>,
+): string {
+  if (!map) return '';
+  const entries: string[] = [];
+  for (const [area, list] of Object.entries(map)) {
+    const cleanArea = area.trim();
+    if (!cleanArea || !Array.isArray(list)) continue;
+    const seen = new Set<string>();
+    const cleanList: string[] = [];
+    for (const sub of list) {
+      const s = String(sub).trim();
+      if (!s) continue;
+      const k = s.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      cleanList.push(s);
+    }
+    if (cleanList.length > 0) {
+      entries.push(`${cleanArea}: ${cleanList.join(', ')}`);
+    }
+  }
+  return entries.join(' | ');
+}
+
+/**
+ * Parses the human-readable `subcategorias` string from Google Sheets Ajustes tab.
+ */
+export function parseSubcategoriesMap(raw: string): Record<string, string[]> {
+  const result: Record<string, string[]> = {};
+  if (!raw || !raw.trim()) return result;
+
+  for (const group of raw.split(/[|\n]+/)) {
+    const colonIdx = group.indexOf(':');
+    if (colonIdx <= 0) continue;
+    const area = group.slice(0, colonIdx).trim();
+    if (!area) continue;
+    const rest = group.slice(colonIdx + 1);
+    const seen = new Set<string>();
+    const subs: string[] = [];
+    for (const item of rest.split(/[,;]+/)) {
+      const s = item.trim();
+      if (!s) continue;
+      const k = s.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      subs.push(s);
+    }
+    if (subs.length > 0) {
+      result[area] = subs;
+    }
+  }
+  return result;
 }

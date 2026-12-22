@@ -260,6 +260,81 @@ export function generateId(prefix = 'item'): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
+export interface OldRecallCandidate {
+  item: LearningItem;
+  ageDays: number;
+  referenceDate: string;
+  totalCandidates: number;
+}
+
+/**
+ * Returns past items (pausado, terminado, dominado) not currently due for spaced review,
+ * sorted from oldest untouched date to most recent.
+ */
+export function getOldItemCandidates(
+  items: LearningItem[],
+  today: string,
+): Omit<OldRecallCandidate, 'totalCandidates'>[] {
+  return items
+    .filter(
+      (i) =>
+        (i.status === 'pausado' || i.status === 'terminado' || i.status === 'dominado') &&
+        !isDueForReview(i, today),
+    )
+    .map((item) => {
+      const referenceDate = item.lastActivityDate || item.completedAt || item.createdAt;
+      const ageDays = Math.max(0, daysBetween(referenceDate, today));
+      return { item, ageDays, referenceDate };
+    })
+    .sort((a, b) => {
+      if (b.ageDays !== a.ageDays) return b.ageDays - a.ageDays;
+      return a.item.id.localeCompare(b.item.id);
+    });
+}
+
+function dailyHash(seedStr: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < seedStr.length; i++) {
+    h ^= seedStr.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+/**
+ * Picks one past item for Hoy weighted by how old/untouched it is.
+ * Older items get proportionally higher weight; skipOffset lets the user cycle to another one.
+ */
+export function pickOldItemToRemember(
+  items: LearningItem[],
+  today: string,
+  skipOffset = 0,
+): OldRecallCandidate | null {
+  const candidates = getOldItemCandidates(items, today);
+  if (candidates.length === 0) return null;
+
+  const totalCandidates = candidates.length;
+  // Build deterministic age-weighted order starting from the weighted daily pick
+  const weights = candidates.map((c) => c.ageDays + 1);
+  const totalWeight = weights.reduce((acc, w) => acc + w, 0);
+  const target = dailyHash(today) % totalWeight;
+  let acc = 0;
+  let baseIdx = 0;
+  for (let i = 0; i < weights.length; i++) {
+    acc += weights[i];
+    if (target < acc) {
+      baseIdx = i;
+      break;
+    }
+  }
+
+  const pickedIdx = (baseIdx + Math.max(0, skipOffset)) % totalCandidates;
+  return {
+    ...candidates[pickedIdx],
+    totalCandidates,
+  };
+}
+
 export function recordActiveDate(activeDates: string[], today: string): string[] {
   if (activeDates.includes(today)) return activeDates;
   return [...activeDates, today].slice(-90);

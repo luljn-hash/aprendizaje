@@ -1,4 +1,5 @@
-import { Check, ChevronRight, Pause } from 'lucide-react';
+import { useState } from 'react';
+import { Check, ChevronRight, Pause, RefreshCw } from 'lucide-react';
 import {
   type ActiveTab,
   ENCOURAGEMENTS,
@@ -10,8 +11,10 @@ import {
   formatShortDateEs,
   getWeekActivity,
   pickDailyEncouragement,
+  pickOldItemToRemember,
   selectTodayItems,
 } from '../utils/spacedRepetition';
+import { getProgressStage } from '../utils/progressStages';
 
 interface HoyViewProps {
   items: LearningItem[];
@@ -23,6 +26,8 @@ interface HoyViewProps {
   onMarkComplete: (item: LearningItem) => void;
   onPauseItem: (itemId: string) => void;
   onOpenDetail: (item: LearningItem) => void;
+  onRequestActivate: (item: LearningItem) => void;
+  onAcknowledgeOldItem: (item: LearningItem) => void;
   onNavigate: (tab: ActiveTab) => void;
 }
 
@@ -36,13 +41,17 @@ export function HoyView({
   onMarkComplete,
   onPauseItem,
   onOpenDetail,
+  onRequestActivate,
+  onAcknowledgeOldItem,
   onNavigate,
 }: HoyViewProps) {
+  const [oldSkipOffset, setOldSkipOffset] = useState(0);
   const { displayedReviews, displayedActive, totalActive, hiddenCount } =
     selectTodayItems(items, today, 3);
   const { days, activeCount } = getWeekActivity(activeDates, today);
   const encouragement = pickDailyEncouragement(today, ENCOURAGEMENTS);
   const hasAnythingToday = displayedReviews.length > 0 || displayedActive.length > 0;
+  const oldRecall = pickOldItemToRemember(items, today, oldSkipOffset);
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-7 pb-8">
@@ -174,10 +183,10 @@ export function HoyView({
 
             {displayedActive.map((item) => {
               const touchedToday = item.lastActivityDate === today;
-              const bookInfo =
-                item.type === 'libro' && item.totalPages
-                  ? `pág. ${item.currentPage || 0}/${item.totalPages} (${item.progress}%)`
-                  : `${item.progress}%`;
+              const isBook = Boolean(item.type === 'libro' && item.totalPages);
+              const progressLabel = isBook
+                ? `pág. ${item.currentPage || 0}/${item.totalPages} (${item.progress}%)`
+                : getProgressStage(item.progress).label;
 
               return (
                 <article
@@ -188,7 +197,10 @@ export function HoyView({
                     <div className="flex items-start justify-between gap-4">
                       <div className="min-w-0 flex-1">
                         <p className="text-sm text-[#5A6270] dark:text-[#9CA3AF]">
-                          {item.area} · <span className="font-mono tabular-nums">{bookInfo}</span>
+                          {item.area} ·{' '}
+                          <span className={isBook ? 'font-mono tabular-nums' : 'font-medium text-[#1F7A6C] dark:text-[#4FB3A2]'}>
+                            {progressLabel}
+                          </span>
                           {item.targetDate ? ` · Objetivo ${formatShortDateEs(item.targetDate)}` : ''}
                           {touchedToday ? ' · Avanzaste hoy' : ''}
                         </p>
@@ -248,6 +260,89 @@ export function HoyView({
           </div>
         )}
       </section>
+
+      {/* Calm age-weighted reminder from past items */}
+      {oldRecall && (
+        <section aria-label="Recordar algo del pasado" className="space-y-3 pt-2">
+          <div className="flex items-baseline justify-between gap-4 border-b border-[#E4E7EC] pb-2.5 dark:border-[#252A35]">
+            <h2 className="text-sm font-medium text-[#5A6270] dark:text-[#9CA3AF]">
+              Del baúl · según su antigüedad
+            </h2>
+            {oldRecall.totalCandidates > 1 && (
+              <button
+                type="button"
+                onClick={() => setOldSkipOffset((n) => n + 1)}
+                className="flex min-h-[32px] items-center gap-1.5 text-xs font-medium text-[#5A6270] transition-colors hover:text-[#181B22] whitespace-nowrap shrink-0 dark:text-[#9CA3AF] dark:hover:text-white"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Recordar otro
+              </button>
+            )}
+          </div>
+
+          <article className="rounded-2xl border border-[#E4E7EC] bg-white/80 p-4 sm:p-5 dark:border-[#252A35] dark:bg-[#13161C]">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <p className="text-xs text-[#5A6270] dark:text-[#9CA3AF]">
+                  {oldRecall.ageDays === 0
+                    ? 'Visto hoy'
+                    : oldRecall.ageDays === 1
+                      ? 'Hace 1 día'
+                      : `Hace ${oldRecall.ageDays} días`}{' '}
+                  · {oldRecall.item.area} ·{' '}
+                  {oldRecall.item.status === 'pausado'
+                    ? 'En estantería'
+                    : oldRecall.item.status === 'dominado'
+                      ? 'Dominado'
+                      : 'Aprendido'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onOpenDetail(oldRecall.item)}
+                  className="mt-1 text-left font-display text-lg sm:text-xl font-medium leading-snug tracking-tight transition-colors hover:text-[#1F7A6C] dark:hover:text-[#4FB3A2]"
+                >
+                  {oldRecall.item.title}
+                </button>
+                {oldRecall.item.nextStep && (
+                  <p className="mt-1 text-sm text-[#5A6270] dark:text-[#9CA3AF]">
+                    {oldRecall.item.nextStep}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onAcknowledgeOldItem(oldRecall.item);
+                    setOldSkipOffset(0);
+                  }}
+                  className="min-h-[40px] rounded-xl border border-[#D4D9E1] px-3.5 text-sm font-medium text-[#181B22] transition-colors hover:bg-black/5 whitespace-nowrap dark:border-[#2D3340] dark:text-[#F1F3F5] dark:hover:bg-white/5"
+                >
+                  Lo recordé
+                </button>
+                {oldRecall.item.status === 'pausado' ? (
+                  <button
+                    type="button"
+                    onClick={() => onRequestActivate(oldRecall.item)}
+                    className="min-h-[40px] rounded-xl bg-[#1F7A6C]/10 px-3.5 text-sm font-medium text-[#1F7A6C] transition-colors hover:bg-[#1F7A6C]/20 whitespace-nowrap dark:bg-[#4FB3A2]/15 dark:text-[#4FB3A2] dark:hover:bg-[#4FB3A2]/25"
+                  >
+                    Activar
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onOpenDetail(oldRecall.item)}
+                    className="min-h-[40px] rounded-xl bg-[#1F7A6C]/10 px-3.5 text-sm font-medium text-[#1F7A6C] transition-colors hover:bg-[#1F7A6C]/20 whitespace-nowrap dark:bg-[#4FB3A2]/15 dark:text-[#4FB3A2] dark:hover:bg-[#4FB3A2]/25"
+                  >
+                    Ver
+                  </button>
+                )}
+              </div>
+            </div>
+          </article>
+        </section>
+      )}
     </div>
   );
 }

@@ -32,6 +32,11 @@ export function loadAppData(): AppData {
           Array.isArray(parsed.settings?.areas) && parsed.settings.areas.length > 0
             ? parsed.settings.areas
             : [...DEFAULT_AREAS],
+        subcategoriesByArea:
+          parsed.settings?.subcategoriesByArea &&
+          typeof parsed.settings.subcategoriesByArea === 'object'
+            ? parsed.settings.subcategoriesByArea
+            : {},
         areasUpdatedAt: parsed.settings?.areasUpdatedAt,
         sheetsWebAppUrl: parsed.settings?.sheetsWebAppUrl || '',
         sheetsSyncToken: parsed.settings?.sheetsSyncToken || '',
