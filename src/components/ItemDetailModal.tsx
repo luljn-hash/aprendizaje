@@ -15,8 +15,9 @@ import {
   getWaitingDaysLeft,
 } from '../utils/spacedRepetition';
 import {
-  PROGRESS_STAGES,
+  getEffectiveLearningMode,
   getProgressStage,
+  getStagesForMode,
   stageIndexToProgress,
 } from '../utils/progressStages';
 
@@ -303,23 +304,61 @@ export function ItemDetailModal({
             </div>
           ) : (
             (() => {
-              const currentStage = getProgressStage(draft.progress);
+              const mode = getEffectiveLearningMode(draft);
+              const stages = getStagesForMode(mode);
+              const currentStage = getProgressStage(draft.progress, mode);
               return (
-                <div className="space-y-2">
-                  <label
-                    htmlFor="det-progress"
-                    className="flex items-center justify-between text-sm font-medium"
-                  >
-                    <span>Estado de aprendizaje</span>
-                    <span className="font-medium text-[#1F7A6C] dark:text-[#4FB3A2]">
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label htmlFor="det-progress" className="text-sm font-medium">
+                      Estado de aprendizaje
+                    </label>
+                    <div
+                      role="group"
+                      aria-label="Tipo de escala de aprendizaje"
+                      className="inline-flex rounded-lg border border-[#D4D9E1] bg-[#ECEEF1] p-0.5 dark:border-[#2D3340] dark:bg-[#0F1115]"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={mode === 'cognitivo'}
+                        onClick={() => setDraft({ ...draft, learningMode: 'cognitivo' })}
+                        className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                          mode === 'cognitivo'
+                            ? 'bg-white text-[#181B22] shadow-xs dark:bg-[#232833] dark:text-[#4FB3A2]'
+                            : 'text-[#5A6270] hover:text-[#181B22] dark:text-[#9CA3AF] dark:hover:text-white'
+                        }`}
+                      >
+                        Cognitivo
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={mode === 'corporal'}
+                        onClick={() => setDraft({ ...draft, learningMode: 'corporal' })}
+                        className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                          mode === 'corporal'
+                            ? 'bg-white text-[#181B22] shadow-xs dark:bg-[#232833] dark:text-[#4FB3A2]'
+                            : 'text-[#5A6270] hover:text-[#181B22] dark:text-[#9CA3AF] dark:hover:text-white'
+                        }`}
+                      >
+                        Corporal
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-xs text-[#5A6270] dark:text-[#9CA3AF]">
+                      {currentStage.description}
+                    </span>
+                    <span className="shrink-0 text-sm font-medium text-[#1F7A6C] dark:text-[#4FB3A2]">
                       {currentStage.label}
                     </span>
-                  </label>
+                  </div>
+
                   <input
                     id="det-progress"
                     type="range"
                     min={0}
-                    max={PROGRESS_STAGES.length - 1}
+                    max={stages.length - 1}
                     step={1}
                     value={currentStage.index}
                     aria-valuetext={currentStage.label}
@@ -332,7 +371,7 @@ export function ItemDetailModal({
                     className="w-full cursor-pointer accent-[#1F7A6C] dark:accent-[#4FB3A2]"
                   />
                   <div className="grid grid-cols-5 gap-1 pt-0.5">
-                    {PROGRESS_STAGES.map((stage) => {
+                    {stages.map((stage) => {
                       const isSelected = stage.index === currentStage.index;
                       return (
                         <button

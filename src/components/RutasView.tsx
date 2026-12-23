@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowDown, ArrowUp, Check, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, GripVertical, Plus, Trash2 } from 'lucide-react';
 import {
   DIFFICULTY_LABELS,
   type DifficultyLevel,
@@ -26,6 +26,8 @@ export function RutasView({ routes, onUpdateRoutes, onStartRouteStep }: RutasVie
   const [stepDesc, setStepDesc] = useState('');
   const [stepType, setStepType] = useState<ItemType>('otro');
   const [stepDifficulty, setStepDifficulty] = useState<DifficultyLevel>(2);
+  const [draggedStepId, setDraggedStepId] = useState<string | null>(null);
+  const [dragOverStepId, setDragOverStepId] = useState<string | null>(null);
 
   const activeRoute = routes.find((r) => r.id === selectedId) || routes[0];
   const suggestedStep = activeRoute ? getSuggestedNextStep(activeRoute) : null;
@@ -88,6 +90,19 @@ export function RutasView({ routes, onUpdateRoutes, onStartRouteStep }: RutasVie
     const nextSteps = [...activeRoute.steps];
     const [moved] = nextSteps.splice(index, 1);
     nextSteps.splice(target, 0, moved);
+    onUpdateRoutes(
+      routes.map((r) => (r.id === activeRoute.id ? { ...r, steps: nextSteps } : r)),
+    );
+  };
+
+  const reorderStep = (sourceId: string, targetId: string) => {
+    if (!activeRoute || sourceId === targetId) return;
+    const fromIdx = activeRoute.steps.findIndex((s) => s.id === sourceId);
+    const toIdx = activeRoute.steps.findIndex((s) => s.id === targetId);
+    if (fromIdx === -1 || toIdx === -1) return;
+    const nextSteps = [...activeRoute.steps];
+    const [moved] = nextSteps.splice(fromIdx, 1);
+    nextSteps.splice(toIdx, 0, moved);
     onUpdateRoutes(
       routes.map((r) => (r.id === activeRoute.id ? { ...r, steps: nextSteps } : r)),
     );
@@ -272,12 +287,56 @@ export function RutasView({ routes, onUpdateRoutes, onStartRouteStep }: RutasVie
             )}
 
             <div className="divide-y divide-[#E4E7EC] overflow-hidden rounded-2xl border border-[#E4E7EC] bg-white dark:divide-[#252A35] dark:border-[#252A35] dark:bg-[#161920]">
-              {activeRoute.steps.map((step, index) => (
+              {activeRoute.steps.map((step, index) => {
+                const isDragging = draggedStepId === step.id;
+                const isDragOver = dragOverStepId === step.id && draggedStepId !== step.id;
+                return (
                 <div
                   key={step.id}
-                  className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+                  draggable={activeRoute.steps.length > 1}
+                  onDragStart={(e) => {
+                    setDraggedStepId(step.id);
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', step.id);
+                  }}
+                  onDragOver={(e) => {
+                    if (!draggedStepId || draggedStepId === step.id) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (dragOverStepId !== step.id) setDragOverStepId(step.id);
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverStepId === step.id) setDragOverStepId(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const sourceId = draggedStepId || e.dataTransfer.getData('text/plain');
+                    if (sourceId && sourceId !== step.id) {
+                      reorderStep(sourceId, step.id);
+                    }
+                    setDraggedStepId(null);
+                    setDragOverStepId(null);
+                  }}
+                  onDragEnd={() => {
+                    setDraggedStepId(null);
+                    setDragOverStepId(null);
+                  }}
+                  className={`flex flex-col gap-3 p-4 transition-colors sm:flex-row sm:items-center sm:justify-between ${
+                    isDragging ? 'opacity-45 bg-[#1F7A6C]/5 dark:bg-[#4FB3A2]/5' : ''
+                  } ${
+                    isDragOver ? 'ring-2 ring-inset ring-[#1F7A6C]/60 dark:ring-[#4FB3A2]/60' : ''
+                  }`}
                 >
-                  <div className="flex items-start gap-3 min-w-0">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    {activeRoute.steps.length > 1 && (
+                      <span
+                        aria-hidden="true"
+                        title="Arrastrar para reordenar"
+                        className="mt-1 flex h-6 w-4 shrink-0 cursor-grab items-center justify-center text-[#8E96A4] active:cursor-grabbing dark:text-[#6B7280]"
+                      >
+                        <GripVertical className="h-4 w-4" />
+                      </span>
+                    )}
                     <button
                       type="button"
                       onClick={() => toggleStepCompleted(step.id)}
@@ -343,7 +402,8 @@ export function RutasView({ routes, onUpdateRoutes, onStartRouteStep }: RutasVie
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </section>
         </div>

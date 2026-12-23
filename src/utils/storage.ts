@@ -38,6 +38,10 @@ export function loadAppData(): AppData {
             ? parsed.settings.subcategoriesByArea
             : {},
         areasUpdatedAt: parsed.settings?.areasUpdatedAt,
+        itemOrder: Array.isArray(parsed.settings?.itemOrder)
+          ? parsed.settings.itemOrder.filter((id): id is string => typeof id === 'string')
+          : [],
+        orderUpdatedAt: parsed.settings?.orderUpdatedAt,
         sheetsWebAppUrl: parsed.settings?.sheetsWebAppUrl || '',
         sheetsSyncToken: parsed.settings?.sheetsSyncToken || '',
         autoSyncEnabled: parsed.settings?.autoSyncEnabled ?? true,

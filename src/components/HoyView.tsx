@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, ChevronRight, Pause, RefreshCw } from 'lucide-react';
+import { Check, ChevronRight, GripVertical, Pause, RefreshCw } from 'lucide-react';
 import {
   type ActiveTab,
   ENCOURAGEMENTS,
@@ -14,10 +14,11 @@ import {
   pickOldItemToRemember,
   selectTodayItems,
 } from '../utils/spacedRepetition';
-import { getProgressStage } from '../utils/progressStages';
+import { getEffectiveLearningMode, getProgressStage } from '../utils/progressStages';
 
 interface HoyViewProps {
   items: LearningItem[];
+  itemOrder?: string[];
   activeDates: string[];
   activeLimit: number;
   today: string;
@@ -28,11 +29,13 @@ interface HoyViewProps {
   onOpenDetail: (item: LearningItem) => void;
   onRequestActivate: (item: LearningItem) => void;
   onAcknowledgeOldItem: (item: LearningItem) => void;
+  onReorderItems: (draggedId: string, targetId: string) => void;
   onNavigate: (tab: ActiveTab) => void;
 }
 
 export function HoyView({
   items,
+  itemOrder = [],
   activeDates,
   activeLimit,
   today,
@@ -43,11 +46,14 @@ export function HoyView({
   onOpenDetail,
   onRequestActivate,
   onAcknowledgeOldItem,
+  onReorderItems,
   onNavigate,
 }: HoyViewProps) {
   const [oldSkipOffset, setOldSkipOffset] = useState(0);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
   const { displayedReviews, displayedActive, totalActive, hiddenCount } =
-    selectTodayItems(items, today, 3);
+    selectTodayItems(items, today, 3, itemOrder);
   const { days, activeCount } = getWeekActivity(activeDates, today);
   const encouragement = pickDailyEncouragement(today, ENCOURAGEMENTS);
   const hasAnythingToday = displayedReviews.length > 0 || displayedActive.length > 0;
@@ -184,17 +190,55 @@ export function HoyView({
             {displayedActive.map((item) => {
               const touchedToday = item.lastActivityDate === today;
               const isBook = Boolean(item.type === 'libro' && item.totalPages);
+              const mode = getEffectiveLearningMode(item);
               const progressLabel = isBook
                 ? `pág. ${item.currentPage || 0}/${item.totalPages} (${item.progress}%)`
-                : getProgressStage(item.progress).label;
+                : getProgressStage(item.progress, mode).label;
+              const isDragging = draggedId === item.id;
+              const isDragOver = dragOverId === item.id && draggedId !== item.id;
+              const canDrag = displayedActive.length > 1;
 
               return (
                 <article
                   key={item.id}
-                  className="rounded-2xl border border-[#E4E7EC] bg-white p-4 sm:p-5 dark:border-[#252A35] dark:bg-[#161920]"
+                  draggable={canDrag}
+                  onDragStart={(e) => {
+                    setDraggedId(item.id);
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', item.id);
+                  }}
+                  onDragOver={(e) => {
+                    if (!draggedId || draggedId === item.id) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (dragOverId !== item.id) setDragOverId(item.id);
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverId === item.id) setDragOverId(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const sourceId = draggedId || e.dataTransfer.getData('text/plain');
+                    if (sourceId && sourceId !== item.id) {
+                      onReorderItems(sourceId, item.id);
+                    }
+                    setDraggedId(null);
+                    setDragOverId(null);
+                  }}
+                  onDragEnd={() => {
+                    setDraggedId(null);
+                    setDragOverId(null);
+                  }}
+                  className={`rounded-2xl border bg-white p-4 transition-all sm:p-5 dark:bg-[#161920] ${
+                    isDragging
+                      ? 'opacity-45 border-[#1F7A6C]/50 dark:border-[#4FB3A2]/50'
+                      : isDragOver
+                        ? 'border-[#1F7A6C] ring-2 ring-[#1F7A6C]/30 dark:border-[#4FB3A2] dark:ring-[#4FB3A2]/30'
+                        : 'border-[#E4E7EC] dark:border-[#252A35]'
+                  }`}
                 >
                   <div className="flex flex-col gap-3">
-                    <div className="flex items-start justify-between gap-4">
+                    <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0 flex-1">
                         <p className="text-sm text-[#5A6270] dark:text-[#9CA3AF]">
                           {item.area} ·{' '}
@@ -217,6 +261,15 @@ export function HoyView({
                           </p>
                         )}
                       </div>
+                      {canDrag && (
+                        <span
+                          aria-hidden="true"
+                          title="Arrastrar para ordenar prioridad"
+                          className="mt-0.5 flex h-8 w-6 shrink-0 cursor-grab items-center justify-center rounded-lg text-[#8E96A4] transition-colors hover:bg-black/5 active:cursor-grabbing dark:text-[#6B7280] dark:hover:bg-white/5"
+                        >
+                          <GripVertical className="h-4 w-4" />
+                        </span>
+                      )}
                     </div>
 
                     {/* Calm hairline progress bar */}

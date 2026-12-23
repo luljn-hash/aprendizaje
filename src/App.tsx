@@ -38,7 +38,8 @@ import {
   pushToGoogleSheets,
 } from './utils/sheetsSync';
 import { getSubcategoriesForArea } from './utils/categories';
-import { getNextProgressStage } from './utils/progressStages';
+import { getEffectiveLearningMode, getNextProgressStage } from './utils/progressStages';
+import { moveItemInVisibleList, reorderItemIds, sortItemsByPriority } from './utils/priority';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 import { CategoryTabsBar } from './components/CategoryTabsBar';
 import { HoyView } from './components/HoyView';
@@ -365,7 +366,8 @@ export default function App() {
 
   const handleAdvanceProgress = (item: LearningItem) => {
     const isBook = Boolean(item.type === 'libro' && item.totalPages && item.totalPages > 0);
-    const nextStage = isBook ? null : getNextProgressStage(item.progress);
+    const mode = getEffectiveLearningMode(item);
+    const nextStage = isBook ? null : getNextProgressStage(item.progress, mode);
     setData((prev) => ({
       ...prev,
       items: prev.items.map((i) => {
@@ -381,7 +383,7 @@ export default function App() {
         }
         return {
           ...i,
-          progress: getNextProgressStage(i.progress).value,
+          progress: getNextProgressStage(i.progress, getEffectiveLearningMode(i)).value,
           lastActivityDate: today,
         };
       }),
@@ -392,6 +394,43 @@ export default function App() {
         ? `Bien hecho. Ahora está en «${nextStage.label}».`
         : 'Bien hecho. Un paso más sumado hoy.',
     );
+  };
+
+  const handleReorderItems = (draggedId: string, targetId: string) => {
+    if (draggedId === targetId) return;
+    const stamp = new Date().toISOString();
+    setData((prev) => {
+      const sortedIds = sortItemsByPriority(prev.items, prev.settings.itemOrder).map((i) => i.id);
+      return {
+        ...prev,
+        settings: {
+          ...prev.settings,
+          itemOrder: reorderItemIds(prev.settings.itemOrder, sortedIds, draggedId, targetId),
+          orderUpdatedAt: stamp,
+        },
+      };
+    });
+  };
+
+  const handleMoveItem = (visibleIds: string[], itemId: string, direction: -1 | 1) => {
+    const stamp = new Date().toISOString();
+    setData((prev) => {
+      const sortedIds = sortItemsByPriority(prev.items, prev.settings.itemOrder).map((i) => i.id);
+      return {
+        ...prev,
+        settings: {
+          ...prev.settings,
+          itemOrder: moveItemInVisibleList(
+            prev.settings.itemOrder,
+            sortedIds,
+            visibleIds,
+            itemId,
+            direction,
+          ),
+          orderUpdatedAt: stamp,
+        },
+      };
+    });
   };
 
   const handleAcknowledgeOldItem = (item: LearningItem) => {
@@ -872,6 +911,7 @@ export default function App() {
         {activeTab === 'hoy' && (
           <HoyView
             items={data.items}
+            itemOrder={data.settings.itemOrder}
             activeDates={data.settings.activeDates}
             activeLimit={data.settings.activeLimit}
             today={today}
@@ -882,6 +922,7 @@ export default function App() {
             onOpenDetail={(item) => setDetailItemId(item.id)}
             onRequestActivate={(item) => setCommitTarget(item)}
             onAcknowledgeOldItem={handleAcknowledgeOldItem}
+            onReorderItems={handleReorderItems}
             onNavigate={setActiveTab}
           />
         )}
@@ -889,6 +930,7 @@ export default function App() {
         {activeTab === 'inventario' && (
           <InventarioView
             items={data.items}
+            itemOrder={data.settings.itemOrder}
             availableAreas={availableAreas}
             areaFilter={selectedArea}
             subcategoryFilter={selectedSubcategory}
@@ -904,6 +946,8 @@ export default function App() {
             onOpenDetail={(item) => setDetailItemId(item.id)}
             onOpenBulkImport={() => setShowBulkImport(true)}
             onRequestActivate={(item) => setCommitTarget(item)}
+            onReorderItems={handleReorderItems}
+            onMoveItem={handleMoveItem}
           />
         )}
 

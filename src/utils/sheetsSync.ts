@@ -5,6 +5,7 @@ import {
   type DifficultyLevel,
   type ItemType,
   type LearningItem,
+  type LearningMode,
   type LearningRoute,
   type ReviewEntry,
   type ReviewRating,
@@ -37,6 +38,31 @@ export function parseAreasList(raw: string): string[] {
     result.push(cleaned);
   }
   return result;
+}
+
+function formatLearningModes(items: LearningItem[]): string {
+  const entries: string[] = [];
+  for (const item of items) {
+    if (item.learningMode === 'cognitivo' || item.learningMode === 'corporal') {
+      entries.push(`${item.id}:${item.learningMode}`);
+    }
+  }
+  return entries.join('|');
+}
+
+function parseLearningModes(raw: string): Map<string, LearningMode> {
+  const map = new Map<string, LearningMode>();
+  if (!raw || !raw.trim()) return map;
+  for (const pair of raw.split(/[|\n,;]+/)) {
+    const idx = pair.lastIndexOf(':');
+    if (idx <= 0) continue;
+    const id = pair.slice(0, idx).trim();
+    const mode = pair.slice(idx + 1).trim().toLowerCase();
+    if (id && (mode === 'cognitivo' || mode === 'corporal')) {
+      map.set(id, mode);
+    }
+  }
+  return map;
 }
 
 export function validateSheetsUrl(raw: string): {
@@ -191,6 +217,9 @@ export function serializeDataForSheets(data: AppData): SheetsPayload {
       clave: 'subcategorias',
       valor: formatSubcategoriesMap(data.settings.subcategoriesByArea),
     },
+    { clave: 'itemOrder', valor: (data.settings.itemOrder || []).join(',') },
+    { clave: 'orderUpdatedAt', valor: data.settings.orderUpdatedAt || '' },
+    { clave: 'modos_aprendizaje', valor: formatLearningModes(data.items) },
   ];
 
   return {
@@ -362,6 +391,20 @@ export function deserializeDataFromSheets(
       nextSettings.areasUpdatedAt = value;
     } else if (key === 'subcategorias') {
       nextSettings.subcategoriesByArea = parseSubcategoriesMap(value);
+    } else if (key === 'itemOrder') {
+      nextSettings.itemOrder = value
+        ? Array.from(new Set(value.split(',').map((id) => id.trim()).filter(Boolean)))
+        : [];
+    } else if (key === 'orderUpdatedAt' && value) {
+      nextSettings.orderUpdatedAt = value;
+    } else if (key === 'modos_aprendizaje' && value) {
+      const modesMap = parseLearningModes(value);
+      for (let i = 0; i < items.length; i++) {
+        const mode = modesMap.get(items[i].id);
+        if (mode) {
+          items[i] = { ...items[i], learningMode: mode };
+        }
+      }
     }
   }
 
@@ -504,6 +547,23 @@ export function mergeSyncData(
     ? local.settings.subcategoriesByArea ?? remote.settings.subcategoriesByArea ?? {}
     : remote.settings.subcategoriesByArea ?? local.settings.subcategoriesByArea ?? {};
 
+  const localOrderTs = local.settings.orderUpdatedAt || '';
+  const remoteOrderTs = remote.settings.orderUpdatedAt || '';
+  const preferLocalOrder = localOrderTs >= remoteOrderTs;
+  const mergedOrder = (
+    preferLocalOrder
+      ? local.settings.itemOrder && local.settings.itemOrder.length > 0
+        ? local.settings.itemOrder
+        : remote.settings.itemOrder || []
+      : remote.settings.itemOrder && remote.settings.itemOrder.length > 0
+        ? remote.settings.itemOrder
+        : local.settings.itemOrder || []
+  ).filter((id) => !deletedSet.has(id));
+  const orderUpdatedAt =
+    localOrderTs >= remoteOrderTs
+      ? localOrderTs || undefined
+      : remoteOrderTs || undefined;
+
   return {
     items: Array.from(itemsMap.values()),
     routes: Array.from(routesMap.values()),
@@ -520,6 +580,8 @@ export function mergeSyncData(
       areas: mergedAreas,
       areasUpdatedAt,
       subcategoriesByArea: mergedSubcategories,
+      itemOrder: mergedOrder,
+      orderUpdatedAt,
     },
   };
 }

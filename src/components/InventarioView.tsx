@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, CloudUpload, Download, Search, Upload } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronRight, CloudUpload, Download, GripVertical, Search, Upload } from 'lucide-react';
 import {
   ITEM_STATUSES,
   ITEM_TYPES,
@@ -9,10 +9,12 @@ import {
 } from '../types';
 import { formatShortDateEs, getWaitingDaysLeft } from '../utils/spacedRepetition';
 import { matchesCategoryFilter } from '../utils/categories';
-import { getProgressStage } from '../utils/progressStages';
+import { getEffectiveLearningMode, getProgressStage } from '../utils/progressStages';
+import { sortItemsByPriority } from '../utils/priority';
 
 interface InventarioViewProps {
   items: LearningItem[];
+  itemOrder?: string[];
   availableAreas?: string[];
   areaFilter: string;
   subcategoryFilter: string;
@@ -25,6 +27,8 @@ interface InventarioViewProps {
   onOpenDetail: (item: LearningItem) => void;
   onOpenBulkImport: () => void;
   onRequestActivate: (item: LearningItem) => void;
+  onReorderItems: (draggedId: string, targetId: string) => void;
+  onMoveItem: (visibleIds: string[], itemId: string, direction: -1 | 1) => void;
 }
 
 type ShelfFilter = 'todo' | 'estanteria' | 'activos' | 'aprendidos';
@@ -48,6 +52,7 @@ const TYPE_LABEL: Record<ItemType, string> = {
 
 export function InventarioView({
   items,
+  itemOrder = [],
   availableAreas = [],
   areaFilter,
   subcategoryFilter,
@@ -60,11 +65,15 @@ export function InventarioView({
   onOpenDetail,
   onOpenBulkImport,
   onRequestActivate,
+  onReorderItems,
+  onMoveItem,
 }: InventarioViewProps) {
   const [shelf, setShelf] = useState<ShelfFilter>('todo');
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('todos');
   const [statusFilter, setStatusFilter] = useState('todos');
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
 
   const areas = useMemo(() => {
     return Array.from(new Set([...availableAreas, ...items.map((i) => i.area)])).sort((a, b) =>
@@ -83,26 +92,27 @@ export function InventarioView({
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return items
-      .filter((item) => {
-        if (shelf === 'activos' && item.status !== 'activo') return false;
-        if (shelf === 'estanteria' && item.status !== 'pausado') return false;
-        if (shelf === 'aprendidos' && item.status !== 'terminado' && item.status !== 'dominado') {
-          return false;
-        }
-        if (shelf === 'todo' && statusFilter !== 'todos' && item.status !== statusFilter) {
-          return false;
-        }
-        if (!matchesCategoryFilter(item, areaFilter, subcategoryFilter)) return false;
-        if (typeFilter !== 'todos' && item.type !== typeFilter) return false;
-        if (q) {
-          const hay = `${item.title} ${item.area} ${item.subcategory || ''} ${item.notes} ${item.nextStep}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      })
-      .sort((a, b) => a.title.localeCompare(b.title, 'es'));
-  }, [items, shelf, statusFilter, areaFilter, subcategoryFilter, typeFilter, query]);
+    const matching = items.filter((item) => {
+      if (shelf === 'activos' && item.status !== 'activo') return false;
+      if (shelf === 'estanteria' && item.status !== 'pausado') return false;
+      if (shelf === 'aprendidos' && item.status !== 'terminado' && item.status !== 'dominado') {
+        return false;
+      }
+      if (shelf === 'todo' && statusFilter !== 'todos' && item.status !== statusFilter) {
+        return false;
+      }
+      if (!matchesCategoryFilter(item, areaFilter, subcategoryFilter)) return false;
+      if (typeFilter !== 'todos' && item.type !== typeFilter) return false;
+      if (q) {
+        const hay = `${item.title} ${item.area} ${item.subcategory || ''} ${item.notes} ${item.nextStep}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    return sortItemsByPriority(matching, itemOrder);
+  }, [items, itemOrder, shelf, statusFilter, areaFilter, subcategoryFilter, typeFilter, query]);
+
+  const visibleIds = useMemo(() => filtered.map((i) => i.id), [filtered]);
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6 pb-8">
@@ -241,6 +251,12 @@ export function InventarioView({
         )}
       </div>
 
+      {filtered.length > 1 && (
+        <p className="text-xs text-[#5A6270] dark:text-[#8E96A4]">
+          Arrastra desde el ícono de puntos (o usa las flechas) para ordenar tu prioridad de aprendizaje.
+        </p>
+      )}
+
       {/* Results list */}
       {filtered.length === 0 ? (
         <div className="rounded-2xl border border-[#E4E7EC] bg-white p-10 text-center dark:border-[#252A35] dark:bg-[#161920]">
@@ -250,8 +266,9 @@ export function InventarioView({
         </div>
       ) : (
         <div className="divide-y divide-[#E4E7EC] overflow-hidden rounded-2xl border border-[#E4E7EC] bg-white dark:divide-[#252A35] dark:border-[#252A35] dark:bg-[#161920]">
-          {filtered.map((item) => {
+          {filtered.map((item, idx) => {
             const waitLeft = item.status === 'sala_espera' ? getWaitingDaysLeft(item, today) : 0;
+            const mode = getEffectiveLearningMode(item);
             const progressText =
               item.type === 'libro' && item.totalPages
                 ? `pág. ${item.currentPage || 0}/${item.totalPages}`
@@ -261,27 +278,77 @@ export function InventarioView({
                     ? waitLeft > 0
                       ? `Faltan ${waitLeft} d`
                       : 'Lista para decidir'
-                    : getProgressStage(item.progress).label;
+                    : getProgressStage(item.progress, mode).label;
+            const isDragging = draggedId === item.id;
+            const isDragOver = dragOverId === item.id && draggedId !== item.id;
 
             return (
               <div
                 key={item.id}
-                className="flex flex-col gap-3 p-4 transition-colors hover:bg-black/[0.02] sm:flex-row sm:items-center sm:justify-between sm:px-5 dark:hover:bg-white/[0.02]"
+                draggable={filtered.length > 1}
+                onDragStart={(e) => {
+                  setDraggedId(item.id);
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', item.id);
+                }}
+                onDragOver={(e) => {
+                  if (!draggedId || draggedId === item.id) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  if (dragOverId !== item.id) setDragOverId(item.id);
+                }}
+                onDragLeave={() => {
+                  if (dragOverId === item.id) setDragOverId(null);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const sourceId = draggedId || e.dataTransfer.getData('text/plain');
+                  if (sourceId && sourceId !== item.id) {
+                    onReorderItems(sourceId, item.id);
+                  }
+                  setDraggedId(null);
+                  setDragOverId(null);
+                }}
+                onDragEnd={() => {
+                  setDraggedId(null);
+                  setDragOverId(null);
+                }}
+                className={`relative flex flex-col gap-3 p-4 transition-colors sm:flex-row sm:items-center sm:justify-between sm:px-5 ${
+                  isDragging
+                    ? 'opacity-45 bg-[#1F7A6C]/5 dark:bg-[#4FB3A2]/5'
+                    : 'hover:bg-black/[0.02] dark:hover:bg-white/[0.02]'
+                } ${
+                  isDragOver
+                    ? 'ring-2 ring-inset ring-[#1F7A6C]/60 dark:ring-[#4FB3A2]/60'
+                    : ''
+                }`}
               >
-                <button
-                  type="button"
-                  onClick={() => onOpenDetail(item)}
-                  className="min-w-0 flex-1 text-left"
-                >
-                  <p className="truncate text-base font-medium leading-snug">{item.title}</p>
-                  <p className="mt-0.5 text-sm text-[#5A6270] dark:text-[#9CA3AF]">
-                    {STATUS_LABEL[item.status]} · {item.area}
-                    {item.subcategory ? ` · ${item.subcategory}` : ` · ${TYPE_LABEL[item.type]}`} · Nivel{' '}
-                    <span className="font-mono tabular-nums">{item.difficulty}/5</span>
-                  </p>
-                </button>
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                  {filtered.length > 1 && (
+                    <span
+                      aria-hidden="true"
+                      title="Arrastrar para reordenar prioridad"
+                      className="flex h-8 w-5 shrink-0 cursor-grab items-center justify-center text-[#8E96A4] active:cursor-grabbing dark:text-[#6B7280]"
+                    >
+                      <GripVertical className="h-4 w-4" />
+                    </span>
+                  )}
 
-                <div className="flex items-center justify-between gap-3 sm:justify-end">
+                  <button
+                    type="button"
+                    onClick={() => onOpenDetail(item)}
+                    className="min-w-0 flex-1 text-left"
+                  >
+                    <p className="truncate text-base font-medium leading-snug">{item.title}</p>
+                    <p className="mt-0.5 text-sm text-[#5A6270] dark:text-[#9CA3AF]">
+                      {STATUS_LABEL[item.status]} · {item.area}
+                      {item.subcategory ? ` · ${item.subcategory}` : ` · ${TYPE_LABEL[item.type]}`} · Nivel{' '}
+                      <span className="font-mono tabular-nums">{item.difficulty}/5</span>
+                    </p>
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 sm:justify-end">
                   <span
                     className={`text-sm text-[#5A6270] dark:text-[#9CA3AF] ${
                       item.type === 'libro' && item.totalPages
@@ -291,6 +358,29 @@ export function InventarioView({
                   >
                     {progressText}
                   </span>
+
+                  {filtered.length > 1 && (
+                    <div className="flex items-center">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => onMoveItem(visibleIds, item.id, -1)}
+                        aria-label={`Subir prioridad de ${item.title}`}
+                        className="flex min-h-[36px] min-w-[32px] items-center justify-center rounded-lg text-[#6B7280] transition-colors hover:bg-black/5 hover:text-[#181B22] disabled:opacity-25 dark:text-[#8E96A4] dark:hover:bg-white/5 dark:hover:text-white"
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === filtered.length - 1}
+                        onClick={() => onMoveItem(visibleIds, item.id, 1)}
+                        aria-label={`Bajar prioridad de ${item.title}`}
+                        className="flex min-h-[36px] min-w-[32px] items-center justify-center rounded-lg text-[#6B7280] transition-colors hover:bg-black/5 hover:text-[#181B22] disabled:opacity-25 dark:text-[#8E96A4] dark:hover:bg-white/5 dark:hover:text-white"
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
 
                   {item.status === 'pausado' && (
                     <button

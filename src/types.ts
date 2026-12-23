@@ -18,12 +18,15 @@ export interface ReviewEntry {
   note?: string;
 }
 
+export type LearningMode = 'cognitivo' | 'corporal';
+
 export interface LearningItem {
   id: string;
   title: string;
   type: ItemType;
   area: string;
   subcategory?: string;
+  learningMode?: LearningMode;
   status: ItemStatus;
   difficulty: DifficultyLevel;
   why: string;
@@ -75,6 +78,8 @@ export interface AppSettings {
   areas?: string[]; // customizable categories (synced with Ajustes sheet)
   subcategoriesByArea?: Record<string, string[]>; // custom subcategories per category
   areasUpdatedAt?: string; // ISO timestamp for last local category/subcategory edit
+  itemOrder?: string[]; // priority-ordered item IDs (synced via Ajustes)
+  orderUpdatedAt?: string; // ISO timestamp for last priority reorder
   sheetsWebAppUrl?: string;
   sheetsSyncToken?: string;
   autoSyncEnabled?: boolean;

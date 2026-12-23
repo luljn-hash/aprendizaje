@@ -151,15 +151,26 @@ export interface TodaySelection {
  * Selects at most 3 items for the calm "Hoy" screen:
  * prioritizes pending reviews first, then active items to advance.
  */
-export function selectTodayItems(items: LearningItem[], today: string, maxItems = 3): TodaySelection {
+export function selectTodayItems(
+  items: LearningItem[],
+  today: string,
+  maxItems = 3,
+  itemOrder?: string[],
+): TodaySelection {
   const dueReviews = items
     .filter((i) => isDueForReview(i, today))
     .sort((a, b) => (a.nextReviewDate || '').localeCompare(b.nextReviewDate || ''));
 
+  const rank = new Map<string, number>();
+  (itemOrder || []).forEach((id, idx) => rank.set(id, idx));
+
   const active = items
     .filter((i) => i.status === 'activo')
     .sort((a, b) => {
-      // Prioritize items not yet touched today, then earliest targetDate
+      const aRank = rank.has(a.id) ? rank.get(a.id)! : Number.MAX_SAFE_INTEGER;
+      const bRank = rank.has(b.id) ? rank.get(b.id)! : Number.MAX_SAFE_INTEGER;
+      if (aRank !== bRank) return aRank - bRank;
+      // Fallback for unranked items: untouched today first, then earliest targetDate
       const aTouched = a.lastActivityDate === today ? 1 : 0;
       const bTouched = b.lastActivityDate === today ? 1 : 0;
       if (aTouched !== bTouched) return aTouched - bTouched;
