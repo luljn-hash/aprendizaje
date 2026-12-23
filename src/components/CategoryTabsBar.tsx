@@ -7,6 +7,8 @@ interface CategoryTabsBarProps {
   selectedSubcategory: string;
   subcategories: string[];
   isInventoryActive: boolean;
+  activeMirror?: 'libros' | 'peliculas' | null;
+  onOpenMirror: (mirror: 'libros' | 'peliculas') => void;
   onSelectArea: (area: string) => void;
   onSelectSubcategory: (subcategory: string) => void;
   onCreateArea: (name: string) => void;
@@ -19,6 +21,8 @@ export function CategoryTabsBar({
   selectedSubcategory,
   subcategories,
   isInventoryActive,
+  activeMirror = null,
+  onOpenMirror,
   onSelectArea,
   onSelectSubcategory,
   onCreateArea,
@@ -76,6 +80,44 @@ export function CategoryTabsBar({
         aria-label="Categorías"
         className="mx-auto flex max-w-6xl items-center gap-5 overflow-x-auto px-4 sm:px-6"
       >
+        {/* Dedicated mirrors: Libros & Películas */}
+        <button
+          type="button"
+          onClick={() => onOpenMirror('libros')}
+          aria-pressed={activeMirror === 'libros'}
+          className={`relative min-h-[42px] whitespace-nowrap shrink-0 text-sm font-medium transition-colors ${
+            activeMirror === 'libros'
+              ? 'text-[#1F7A6C] dark:text-[#4FB3A2]'
+              : 'text-[#5A6270] hover:text-[#181B22] dark:text-[#9CA3AF] dark:hover:text-white'
+          }`}
+        >
+          Libros
+          {activeMirror === 'libros' && (
+            <span className="absolute right-0 bottom-0 left-0 h-0.5 rounded-full bg-[#1F7A6C] dark:bg-[#4FB3A2]" />
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onOpenMirror('peliculas')}
+          aria-pressed={activeMirror === 'peliculas'}
+          className={`relative min-h-[42px] whitespace-nowrap shrink-0 text-sm font-medium transition-colors ${
+            activeMirror === 'peliculas'
+              ? 'text-[#1F7A6C] dark:text-[#4FB3A2]'
+              : 'text-[#5A6270] hover:text-[#181B22] dark:text-[#9CA3AF] dark:hover:text-white'
+          }`}
+        >
+          Películas
+          {activeMirror === 'peliculas' && (
+            <span className="absolute right-0 bottom-0 left-0 h-0.5 rounded-full bg-[#1F7A6C] dark:bg-[#4FB3A2]" />
+          )}
+        </button>
+
+        <span
+          aria-hidden="true"
+          className="h-4 w-px shrink-0 bg-[#D4D9E1] dark:bg-[#2A303C]"
+        />
+
         <button
           type="button"
           onClick={() => onSelectArea('todas')}

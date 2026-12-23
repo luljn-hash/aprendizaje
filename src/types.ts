@@ -67,6 +67,48 @@ export interface LearningRoute {
   steps: RouteStep[];
 }
 
+export type MediaKind = 'libro' | 'pelicula';
+export type MediaStatus = 'por_ver' | 'en_curso' | 'terminado' | 'pausado';
+export type RecallLevel = 0 | 1 | 2 | 3 | 4;
+
+export interface LinkedWriting {
+  id: string;
+  title: string;
+  url?: string;
+  summary?: string;
+  createdAt: string; // YYYY-MM-DD
+}
+
+export interface LibraryQuote {
+  id: string;
+  text: string;
+  page?: string;
+  note?: string;
+  createdAt: string; // YYYY-MM-DD
+}
+
+export interface MediaEntry {
+  id: string;
+  kind: MediaKind;
+  title: string;
+  creator: string; // Author (libro) or Director (película)
+  year?: string;
+  status: MediaStatus;
+  recallLevel: RecallLevel;
+  rating?: number; // 1–5
+  currentPage?: number;
+  totalPages?: number;
+  durationMin?: number;
+  summary: string;
+  writings: LinkedWriting[];
+  quotes: LibraryQuote[];
+  tags: string[];
+  createdAt: string; // YYYY-MM-DD
+  finishedAt?: string; // YYYY-MM-DD
+  lastRecalledAt?: string; // YYYY-MM-DD
+  sourceItemId?: string;
+}
+
 export interface AppSettings {
   activeLimit: number;
   theme: 'dark' | 'light';
@@ -80,6 +122,9 @@ export interface AppSettings {
   areasUpdatedAt?: string; // ISO timestamp for last local category/subcategory edit
   itemOrder?: string[]; // priority-ordered item IDs (synced via Ajustes)
   orderUpdatedAt?: string; // ISO timestamp for last priority reorder
+  mediaOrder?: string[]; // priority-ordered IDs for Libros y Películas (synced via Ajustes)
+  mediaUpdatedAt?: string; // ISO timestamp for last local media edit
+  deletedMediaIds?: string[]; // tombstones for deleted Libros/Películas
   sheetsWebAppUrl?: string;
   sheetsSyncToken?: string;
   autoSyncEnabled?: boolean;
@@ -89,10 +134,18 @@ export interface AppSettings {
 export interface AppData {
   items: LearningItem[];
   routes: LearningRoute[];
+  mediaEntries?: MediaEntry[];
   settings: AppSettings;
 }
 
-export type ActiveTab = 'hoy' | 'inventario' | 'espera' | 'rutas' | 'revision';
+export type ActiveTab =
+  | 'hoy'
+  | 'inventario'
+  | 'espera'
+  | 'rutas'
+  | 'revision'
+  | 'libros'
+  | 'peliculas';
 
 export const ITEM_TYPES: { value: ItemType; label: string }[] = [
   { value: 'libro', label: 'Libro' },

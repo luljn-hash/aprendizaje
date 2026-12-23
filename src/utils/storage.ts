@@ -16,6 +16,9 @@ export function loadAppData(): AppData {
     return {
       items: Array.isArray(parsed.items) ? parsed.items : seed.items,
       routes: Array.isArray(parsed.routes) ? parsed.routes : seed.routes,
+      mediaEntries: Array.isArray(parsed.mediaEntries)
+        ? parsed.mediaEntries
+        : seed.mediaEntries || [],
       settings: {
         activeLimit: parsed.settings?.activeLimit ?? seed.settings.activeLimit,
         theme: parsed.settings?.theme ?? 'dark',
@@ -42,6 +45,13 @@ export function loadAppData(): AppData {
           ? parsed.settings.itemOrder.filter((id): id is string => typeof id === 'string')
           : [],
         orderUpdatedAt: parsed.settings?.orderUpdatedAt,
+        mediaOrder: Array.isArray(parsed.settings?.mediaOrder)
+          ? parsed.settings.mediaOrder.filter((id): id is string => typeof id === 'string')
+          : [],
+        mediaUpdatedAt: parsed.settings?.mediaUpdatedAt,
+        deletedMediaIds: Array.isArray(parsed.settings?.deletedMediaIds)
+          ? parsed.settings.deletedMediaIds.filter((id): id is string => typeof id === 'string')
+          : [],
         sheetsWebAppUrl: parsed.settings?.sheetsWebAppUrl || '',
         sheetsSyncToken: parsed.settings?.sheetsSyncToken || '',
         autoSyncEnabled: parsed.settings?.autoSyncEnabled ?? true,

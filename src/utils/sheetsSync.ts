@@ -7,12 +7,18 @@ import {
   type LearningItem,
   type LearningMode,
   type LearningRoute,
+  type MediaEntry,
   type ReviewEntry,
   type ReviewRating,
 } from '../types';
 import { rowToLearningItem } from './importers';
 import { formatLocalDate, generateId } from './spacedRepetition';
 import { formatSubcategoriesMap, parseSubcategoriesMap } from './categories';
+import {
+  deserializeMediaFromAjustes,
+  mergeMediaEntries,
+  serializeMediaForAjustes,
+} from './mediaLibrary';
 
 export interface SheetsPayload {
   inventario: Record<string, string | number>[];
@@ -205,6 +211,8 @@ export function serializeDataForSheets(data: AppData): SheetsPayload {
       : DEFAULT_AREAS
     ).join(', '),
   );
+  const deletedMediaIds = Array.from(new Set(data.settings.deletedMediaIds || [])).slice(-500);
+  const mediaRows = serializeMediaForAjustes(data.mediaEntries || []);
   const ajustes = [
     { clave: 'activeLimit', valor: data.settings.activeLimit },
     { clave: 'lastWeeklyReviewDate', valor: data.settings.lastWeeklyReviewDate || '' },
@@ -220,6 +228,10 @@ export function serializeDataForSheets(data: AppData): SheetsPayload {
     { clave: 'itemOrder', valor: (data.settings.itemOrder || []).join(',') },
     { clave: 'orderUpdatedAt', valor: data.settings.orderUpdatedAt || '' },
     { clave: 'modos_aprendizaje', valor: formatLearningModes(data.items) },
+    { clave: 'mediaOrder', valor: (data.settings.mediaOrder || []).join(',') },
+    { clave: 'mediaUpdatedAt', valor: data.settings.mediaUpdatedAt || '' },
+    { clave: 'deletedMediaIds', valor: deletedMediaIds.join(',') },
+    ...mediaRows,
   ];
 
   return {
@@ -237,15 +249,17 @@ export function serializeDataForSheets(data: AppData): SheetsPayload {
  * so auto-sync never loops or pushes unnecessary updates.
  */
 export function computeSyncFingerprint(
-  data: Pick<AppData, 'items' | 'routes' | 'settings'>,
+  data: Pick<AppData, 'items' | 'routes' | 'mediaEntries' | 'settings'>,
 ): string {
   const payload = serializeDataForSheets({
     items: [...data.items].sort((a, b) => a.id.localeCompare(b.id)),
     routes: [...data.routes].sort((a, b) => a.id.localeCompare(b.id)),
+    mediaEntries: [...(data.mediaEntries || [])].sort((a, b) => a.id.localeCompare(b.id)),
     settings: {
       ...data.settings,
       activeDates: [...data.settings.activeDates].sort(),
       deletedItemIds: Array.from(new Set(data.settings.deletedItemIds || [])).sort(),
+      deletedMediaIds: Array.from(new Set(data.settings.deletedMediaIds || [])).sort(),
     },
   });
   return JSON.stringify({
@@ -259,7 +273,13 @@ export function computeSyncFingerprint(
 export function deserializeDataFromSheets(
   payload: Partial<SheetsPayload>,
   currentSettings: AppSettings,
-): { items: LearningItem[]; routes: LearningRoute[]; settings: AppSettings } {
+): {
+  items: LearningItem[];
+  routes: LearningRoute[];
+  mediaEntries: MediaEntry[];
+  settings: AppSettings;
+  hasRemoteMedia: boolean;
+} {
   const today = formatLocalDate();
   const rawInv = Array.isArray(payload.inventario) ? payload.inventario : [];
   const rawRep = Array.isArray(payload.repasos) ? payload.repasos : [];
@@ -405,8 +425,25 @@ export function deserializeDataFromSheets(
           items[i] = { ...items[i], learningMode: mode };
         }
       }
+    } else if (key === 'mediaOrder') {
+      nextSettings.mediaOrder = value
+        ? Array.from(new Set(value.split(',').map((id) => id.trim()).filter(Boolean)))
+        : [];
+    } else if (key === 'mediaUpdatedAt' && value) {
+      nextSettings.mediaUpdatedAt = value;
+    } else if (key === 'deletedMediaIds' && value) {
+      const mergedDeletedMedia = new Set([
+        ...(nextSettings.deletedMediaIds || []),
+        ...value
+          .split(',')
+          .map((id) => id.trim())
+          .filter(Boolean),
+      ]);
+      nextSettings.deletedMediaIds = Array.from(mergedDeletedMedia).slice(-500);
     }
   }
+
+  const mediaParsed = deserializeMediaFromAjustes(rawSettings, today);
 
   // If older Sheet lacks an explicit `areas` row in Ajustes, pick up areas from items & routes too
   if (!sheetHadAreasRow) {
@@ -422,7 +459,13 @@ export function deserializeDataFromSheets(
     nextSettings.areas = parseAreasList(fromData.join(', '));
   }
 
-  return { items, routes, settings: nextSettings };
+  return {
+    items,
+    routes,
+    mediaEntries: mediaParsed.entries,
+    settings: nextSettings,
+    hasRemoteMedia: mediaParsed.found,
+  };
 }
 
 function scoreItemFreshness(item: LearningItem): string {
@@ -454,7 +497,13 @@ function pickPreferredItem(local: LearningItem, remote: LearningItem): LearningI
 
 export function mergeSyncData(
   local: AppData,
-  remote: { items: LearningItem[]; routes: LearningRoute[]; settings: AppSettings },
+  remote: {
+    items: LearningItem[];
+    routes: LearningRoute[];
+    mediaEntries?: MediaEntry[];
+    hasRemoteMedia?: boolean;
+    settings: AppSettings;
+  },
 ): AppData {
   // Union deletion tombstones from both sides so released items stay deleted
   const deletedSet = new Set([
@@ -564,9 +613,41 @@ export function mergeSyncData(
       ? localOrderTs || undefined
       : remoteOrderTs || undefined;
 
+  const deletedMediaSet = new Set([
+    ...(local.settings.deletedMediaIds || []),
+    ...(remote.settings.deletedMediaIds || []),
+  ]);
+  const deletedMediaIds = Array.from(deletedMediaSet).slice(-500);
+  const localMediaTs = local.settings.mediaUpdatedAt || '';
+  const remoteMediaTs = remote.settings.mediaUpdatedAt || '';
+  const mergedMediaEntries = remote.hasRemoteMedia
+    ? mergeMediaEntries(
+        local.mediaEntries || [],
+        remote.mediaEntries || [],
+        localMediaTs,
+        remoteMediaTs,
+        deletedMediaSet,
+      )
+    : (local.mediaEntries || []).filter((e) => !deletedMediaSet.has(e.id));
+  const preferLocalMediaOrder = localMediaTs >= remoteMediaTs;
+  const mergedMediaOrder = (
+    preferLocalMediaOrder
+      ? local.settings.mediaOrder && local.settings.mediaOrder.length > 0
+        ? local.settings.mediaOrder
+        : remote.settings.mediaOrder || []
+      : remote.settings.mediaOrder && remote.settings.mediaOrder.length > 0
+        ? remote.settings.mediaOrder
+        : local.settings.mediaOrder || []
+  ).filter((id) => !deletedMediaSet.has(id));
+  const mediaUpdatedAt =
+    localMediaTs >= remoteMediaTs
+      ? localMediaTs || undefined
+      : remoteMediaTs || undefined;
+
   return {
     items: Array.from(itemsMap.values()),
     routes: Array.from(routesMap.values()),
+    mediaEntries: mergedMediaEntries,
     settings: {
       ...local.settings,
       activeLimit: remote.settings.activeLimit || local.settings.activeLimit,
@@ -582,6 +663,9 @@ export function mergeSyncData(
       subcategoriesByArea: mergedSubcategories,
       itemOrder: mergedOrder,
       orderUpdatedAt,
+      mediaOrder: mergedMediaOrder,
+      mediaUpdatedAt,
+      deletedMediaIds,
     },
   };
 }

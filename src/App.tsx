@@ -15,6 +15,8 @@ import {
   type ItemType,
   type LearningItem,
   type LearningRoute,
+  type MediaEntry,
+  type MediaKind,
   type ReviewRating,
   type RouteStep,
 } from './types';
@@ -40,6 +42,11 @@ import {
 import { getSubcategoriesForArea } from './utils/categories';
 import { getEffectiveLearningMode, getNextProgressStage } from './utils/progressStages';
 import { moveItemInVisibleList, reorderItemIds, sortItemsByPriority } from './utils/priority';
+import {
+  getUnmirroredInventoryBooks,
+  sortMediaByPriority,
+  syncBooksFromInventory,
+} from './utils/mediaLibrary';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 import { CategoryTabsBar } from './components/CategoryTabsBar';
 import { HoyView } from './components/HoyView';
@@ -47,6 +54,8 @@ import { InventarioView } from './components/InventarioView';
 import { EsperaView } from './components/EsperaView';
 import { RutasView } from './components/RutasView';
 import { RevisionView } from './components/RevisionView';
+import { MediaMirrorView } from './components/MediaMirrorView';
+import { MediaDetailModal } from './components/MediaDetailModal';
 import { QuickAddModal } from './components/QuickAddModal';
 import { CommitmentModal } from './components/CommitmentModal';
 import { BulkImportModal } from './components/BulkImportModal';
@@ -70,6 +79,10 @@ export default function App() {
   const [showBulkImport, setShowBulkImport] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [detailItemId, setDetailItemId] = useState<string | null>(null);
+  const [mediaModal, setMediaModal] = useState<{
+    kind: MediaKind;
+    entry: MediaEntry | null;
+  } | null>(null);
   const [commitTarget, setCommitTarget] = useState<LearningItem | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -162,6 +175,122 @@ export default function App() {
     setSelectedArea(area);
     setSelectedSubcategory('todas');
     setActiveTab('inventario');
+  };
+
+  const mediaEntries = data.mediaEntries || [];
+
+  const unmirroredBooksCount = useMemo(
+    () => getUnmirroredInventoryBooks(data.items, mediaEntries).length,
+    [data.items, mediaEntries],
+  );
+
+  const handleSaveMedia = (saved: MediaEntry) => {
+    const stamp = new Date().toISOString();
+    setData((prev) => {
+      const current = prev.mediaEntries || [];
+      const exists = current.some((e) => e.id === saved.id);
+      const nextEntries = exists
+        ? current.map((e) => (e.id === saved.id ? saved : e))
+        : [saved, ...current];
+      return {
+        ...prev,
+        mediaEntries: nextEntries,
+        settings: {
+          ...prev.settings,
+          mediaUpdatedAt: stamp,
+        },
+      };
+    });
+    showToast(
+      saved.kind === 'libro'
+        ? `Libro «${saved.title}» guardado.`
+        : `Película «${saved.title}» guardada.`,
+    );
+  };
+
+  const handleDeleteMedia = (entryId: string) => {
+    const stamp = new Date().toISOString();
+    setData((prev) => ({
+      ...prev,
+      mediaEntries: (prev.mediaEntries || []).filter((e) => e.id !== entryId),
+      settings: {
+        ...prev.settings,
+        mediaOrder: (prev.settings.mediaOrder || []).filter((id) => id !== entryId),
+        deletedMediaIds: Array.from(
+          new Set([...(prev.settings.deletedMediaIds || []), entryId]),
+        ).slice(-500),
+        mediaUpdatedAt: stamp,
+      },
+    }));
+    showToast('Registro soltado sin culpa.');
+  };
+
+  const handleReorderMedia = (draggedId: string, targetId: string) => {
+    if (draggedId === targetId) return;
+    const stamp = new Date().toISOString();
+    setData((prev) => {
+      const sortedIds = sortMediaByPriority(
+        prev.mediaEntries || [],
+        prev.settings.mediaOrder,
+      ).map((e) => e.id);
+      return {
+        ...prev,
+        settings: {
+          ...prev.settings,
+          mediaOrder: reorderItemIds(
+            prev.settings.mediaOrder,
+            sortedIds,
+            draggedId,
+            targetId,
+          ),
+          mediaUpdatedAt: stamp,
+        },
+      };
+    });
+  };
+
+  const handleMoveMedia = (visibleIds: string[], entryId: string, direction: -1 | 1) => {
+    const stamp = new Date().toISOString();
+    setData((prev) => {
+      const sortedIds = sortMediaByPriority(
+        prev.mediaEntries || [],
+        prev.settings.mediaOrder,
+      ).map((e) => e.id);
+      return {
+        ...prev,
+        settings: {
+          ...prev.settings,
+          mediaOrder: moveItemInVisibleList(
+            prev.settings.mediaOrder,
+            sortedIds,
+            visibleIds,
+            entryId,
+            direction,
+          ),
+          mediaUpdatedAt: stamp,
+        },
+      };
+    });
+  };
+
+  const handleSyncBooksFromInventory = () => {
+    const result = syncBooksFromInventory(data.items, data.mediaEntries || [], today);
+    if (result.addedCount === 0 && result.updatedCount === 0) {
+      showToast('Todos tus libros de Inventario ya están reflejados aquí.');
+      return;
+    }
+    const stamp = new Date().toISOString();
+    setData((prev) => ({
+      ...prev,
+      mediaEntries: result.entries,
+      settings: {
+        ...prev.settings,
+        mediaUpdatedAt: stamp,
+      },
+    }));
+    showToast(
+      `Reflejados ${result.addedCount} nuevos y ${result.updatedCount} actualizados desde Inventario.`,
+    );
   };
 
   const handleCreateArea = (rawName: string) => {
@@ -655,6 +784,9 @@ export default function App() {
         const nextData: AppData = {
           items: restored.items,
           routes: restored.routes.length > 0 ? restored.routes : data.routes,
+          mediaEntries: restored.hasRemoteMedia
+            ? restored.mediaEntries
+            : data.mediaEntries || [],
           settings: {
             ...restored.settings,
             sheetsWebAppUrl: url,
@@ -741,6 +873,9 @@ export default function App() {
         const remoteFp = computeSyncFingerprint({
           items: remoteParsed.items,
           routes: remoteParsed.routes.length > 0 ? remoteParsed.routes : latest.routes,
+          mediaEntries: remoteParsed.hasRemoteMedia
+            ? remoteParsed.mediaEntries
+            : latest.mediaEntries || [],
           settings: remoteParsed.settings,
         });
         const merged = mergeSyncData(latest, remoteParsed);
@@ -893,13 +1028,17 @@ export default function App() {
         </div>
       </header>
 
-      {/* Calm second-line category & subcategory tabs */}
+      {/* Calm second-line mirror & category/subcategory tabs */}
       <CategoryTabsBar
         areas={tabAreas}
         selectedArea={selectedArea}
         selectedSubcategory={selectedSubcategory}
         subcategories={subcategoriesForSelectedArea}
         isInventoryActive={activeTab === 'inventario'}
+        activeMirror={
+          activeTab === 'libros' || activeTab === 'peliculas' ? activeTab : null
+        }
+        onOpenMirror={(mirror) => setActiveTab(mirror)}
         onSelectArea={handleSelectAreaTab}
         onSelectSubcategory={setSelectedSubcategory}
         onCreateArea={handleCreateArea}
@@ -981,13 +1120,53 @@ export default function App() {
             onCompleteReview={handleCompleteWeeklyReview}
           />
         )}
+
+        {activeTab === 'libros' && (
+          <MediaMirrorView
+            kind="libro"
+            entries={mediaEntries}
+            mediaOrder={data.settings.mediaOrder}
+            unmirroredBooksCount={unmirroredBooksCount}
+            onSyncFromInventory={handleSyncBooksFromInventory}
+            onOpenNew={() => setMediaModal({ kind: 'libro', entry: null })}
+            onOpenDetail={(entry) => setMediaModal({ kind: 'libro', entry })}
+            onReorderMedia={handleReorderMedia}
+            onMoveMedia={handleMoveMedia}
+          />
+        )}
+
+        {activeTab === 'peliculas' && (
+          <MediaMirrorView
+            kind="pelicula"
+            entries={mediaEntries}
+            mediaOrder={data.settings.mediaOrder}
+            onOpenNew={() => setMediaModal({ kind: 'pelicula', entry: null })}
+            onOpenDetail={(entry) => setMediaModal({ kind: 'pelicula', entry })}
+            onReorderMedia={handleReorderMedia}
+            onMoveMedia={handleMoveMedia}
+          />
+        )}
       </main>
 
-      {/* Always-visible frictionless "+" capture button */}
+      {/* Always-visible frictionless "+" capture button (contextual on Libros/Películas) */}
       <button
         type="button"
-        onClick={() => setShowQuickAdd(true)}
-        aria-label="Agregar nuevo elemento"
+        onClick={() => {
+          if (activeTab === 'libros') {
+            setMediaModal({ kind: 'libro', entry: null });
+          } else if (activeTab === 'peliculas') {
+            setMediaModal({ kind: 'pelicula', entry: null });
+          } else {
+            setShowQuickAdd(true);
+          }
+        }}
+        aria-label={
+          activeTab === 'libros'
+            ? 'Agregar nuevo libro'
+            : activeTab === 'peliculas'
+              ? 'Agregar nueva película'
+              : 'Agregar nuevo elemento'
+        }
         className="fixed right-4 bottom-20 z-30 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#1F7A6C] text-white shadow-lg shadow-black/25 transition-transform hover:bg-[#196358] active:scale-95 md:right-8 md:bottom-8 dark:bg-[#4FB3A2] dark:text-[#0C1214] dark:hover:bg-[#5FC4B3]"
       >
         <Plus className="h-6 w-6 stroke-[2.25]" />
@@ -1091,6 +1270,17 @@ export default function App() {
           onRequestActivate={(item) => setCommitTarget(item)}
           onMarkComplete={handleMarkComplete}
           onPause={handlePauseItem}
+        />
+      )}
+
+      {mediaModal && (
+        <MediaDetailModal
+          kind={mediaModal.kind}
+          entry={mediaModal.entry}
+          today={today}
+          onClose={() => setMediaModal(null)}
+          onSave={handleSaveMedia}
+          onDelete={handleDeleteMedia}
         />
       )}
 
