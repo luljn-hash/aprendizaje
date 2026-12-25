@@ -39,6 +39,7 @@ export interface LearningItem {
   currentPage?: number;
   totalPages?: number;
   nextStep: string;
+  link?: string;
   notes: string;
   completedAt?: string; // YYYY-MM-DD
   lastActivityDate?: string; // YYYY-MM-DD
@@ -100,6 +101,8 @@ export interface MediaEntry {
   totalPages?: number;
   durationMin?: number;
   summary: string;
+  link?: string;
+  notes?: string;
   writings: LinkedWriting[];
   quotes: LibraryQuote[];
   tags: string[];

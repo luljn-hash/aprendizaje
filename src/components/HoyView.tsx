@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, ChevronRight, GripVertical, Pause, RefreshCw } from 'lucide-react';
+import { Check, ChevronRight, ExternalLink, GripVertical, Pause, RefreshCw } from 'lucide-react';
 import {
   type ActiveTab,
   ENCOURAGEMENTS,
@@ -15,6 +15,7 @@ import {
   selectTodayItems,
 } from '../utils/spacedRepetition';
 import { getEffectiveLearningMode, getProgressStage } from '../utils/progressStages';
+import { buildSafeHref } from '../utils/mediaLibrary';
 
 interface HoyViewProps {
   items: LearningItem[];
@@ -296,6 +297,21 @@ export function HoyView({
                         <Check className="h-4 w-4" />
                         Terminado
                       </button>
+                      {(() => {
+                        const href = buildSafeHref(item.link);
+                        return href ? (
+                          <a
+                            href={href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Abrir enlace de ${item.title}`}
+                            title="Abrir enlace"
+                            className="flex min-h-[44px] min-w-[40px] items-center justify-center rounded-xl text-[#1F7A6C] transition-colors hover:bg-[#1F7A6C]/10 whitespace-nowrap shrink-0 dark:text-[#4FB3A2] dark:hover:bg-[#4FB3A2]/10"
+                          >
+                            <ExternalLink className="h-4 w-4" />
+                          </a>
+                        ) : null;
+                      })()}
                       <button
                         type="button"
                         onClick={() => onPauseItem(item.id)}

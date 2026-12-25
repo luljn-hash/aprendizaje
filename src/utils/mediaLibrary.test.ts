@@ -228,3 +228,25 @@ test('Sheets chunked serialization round-trips large libraries and respects tomb
   assert.equal(merged.length, 1);
   assert.equal(merged[0].recallLevel, 4);
 });
+
+test('media link and notes persist in search, sanitization, and Sheets round-trip', () => {
+  const withLinkAndNotes: MediaEntry = {
+    ...sampleMovie,
+    link: 'https://letterboxd.com/film/in-the-mood-for-love/',
+    notes: 'Volver a ver con audífonos en lluvia.',
+  };
+  const foundByNote = filterAndSortMedia([withLinkAndNotes, sampleMovie2], 'pelicula', {
+    status: 'todos',
+    query: 'audífonos',
+    recallFilter: 'todos',
+    minRating: 0,
+    sortBy: 'prioridad',
+  });
+  assert.equal(foundByNote.length, 1);
+  assert.equal(foundByNote[0].id, 'm1');
+
+  const rows = serializeMediaForAjustes([withLinkAndNotes]);
+  const restored = deserializeMediaFromAjustes(rows, '2026-12-25');
+  assert.equal(restored.entries[0].link, 'https://letterboxd.com/film/in-the-mood-for-love/');
+  assert.equal(restored.entries[0].notes, 'Volver a ver con audífonos en lluvia.');
+});

@@ -71,6 +71,34 @@ function parseLearningModes(raw: string): Map<string, LearningMode> {
   return map;
 }
 
+function formatItemLinks(items: LearningItem[]): string {
+  const map: Record<string, string> = {};
+  for (const item of items) {
+    const clean = (item.link || '').trim();
+    if (clean) {
+      map[item.id] = clean;
+    }
+  }
+  return Object.keys(map).length > 0 ? JSON.stringify(map) : '';
+}
+
+function parseItemLinks(raw: string): Map<string, string> {
+  const map = new Map<string, string>();
+  if (!raw || !raw.trim()) return map;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return map;
+    for (const [id, url] of Object.entries(parsed as Record<string, unknown>)) {
+      const cleanId = id.trim();
+      const cleanUrl = String(url ?? '').trim();
+      if (cleanId && cleanUrl) map.set(cleanId, cleanUrl);
+    }
+  } catch {
+    // Ignore malformed JSON in Ajustes
+  }
+  return map;
+}
+
 export function validateSheetsUrl(raw: string): {
   ok: boolean;
   url?: string;
@@ -228,6 +256,7 @@ export function serializeDataForSheets(data: AppData): SheetsPayload {
     { clave: 'itemOrder', valor: (data.settings.itemOrder || []).join(',') },
     { clave: 'orderUpdatedAt', valor: data.settings.orderUpdatedAt || '' },
     { clave: 'modos_aprendizaje', valor: formatLearningModes(data.items) },
+    { clave: 'enlaces_items', valor: formatItemLinks(data.items) },
     { clave: 'mediaOrder', valor: (data.settings.mediaOrder || []).join(',') },
     { clave: 'mediaUpdatedAt', valor: data.settings.mediaUpdatedAt || '' },
     { clave: 'deletedMediaIds', valor: deletedMediaIds.join(',') },
@@ -423,6 +452,14 @@ export function deserializeDataFromSheets(
         const mode = modesMap.get(items[i].id);
         if (mode) {
           items[i] = { ...items[i], learningMode: mode };
+        }
+      }
+    } else if (key === 'enlaces_items' && value) {
+      const linksMap = parseItemLinks(value);
+      for (let i = 0; i < items.length; i++) {
+        const link = linksMap.get(items[i].id);
+        if (link) {
+          items[i] = { ...items[i], link };
         }
       }
     } else if (key === 'mediaOrder') {

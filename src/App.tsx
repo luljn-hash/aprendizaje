@@ -387,14 +387,18 @@ export default function App() {
   const handleQuickAdd = (payload: {
     title: string;
     area: string;
+    subcategory?: string;
     type: ItemType;
     destination: 'sala_espera' | 'pausado' | 'activo';
+    link?: string;
+    notes?: string;
   }) => {
     const newItem: LearningItem = {
       id: generateId('item'),
       title: payload.title,
       type: payload.type,
       area: payload.area,
+      subcategory: payload.subcategory,
       status: payload.destination,
       difficulty: 2,
       why: '',
@@ -406,7 +410,8 @@ export default function App() {
       lastActivityDate: payload.destination === 'activo' ? today : undefined,
       progress: 0,
       nextStep: '',
-      notes: '',
+      link: payload.link,
+      notes: payload.notes || '',
       reviewStage: 0,
       goodReviewStreak: 0,
       reviewHistory: [],
@@ -419,11 +424,21 @@ export default function App() {
     setShowQuickAdd(false);
     showToast(
       payload.destination === 'sala_espera'
-        ? 'Guardado en Sala de espera (7 días).'
+        ? `Guardado en ${payload.area} (espera 7 días).`
         : payload.destination === 'activo'
-          ? 'Agregado directo a tus activos.'
-          : 'Guardado pausado en tu estantería.',
+          ? `Agregado a activos en ${payload.area}.`
+          : `Guardado en estantería (${payload.area}).`,
     );
+  };
+
+  const handleOpenNewFromContext = () => {
+    if (activeTab === 'libros') {
+      setMediaModal({ kind: 'libro', entry: null });
+    } else if (activeTab === 'peliculas') {
+      setMediaModal({ kind: 'pelicula', entry: null });
+    } else {
+      setShowQuickAdd(true);
+    }
   };
 
   const handleBulkImport = (titles: string[], area: string, type: ItemType) => {
@@ -1016,15 +1031,35 @@ export default function App() {
             })}
           </nav>
 
-          <button
-            type="button"
-            onClick={() => setShowSettings(true)}
-            aria-label="Abrir ajustes y respaldo"
-            className="flex min-h-[44px] items-center gap-2 rounded-xl px-2.5 text-sm font-medium text-[#5A6270] transition-colors hover:bg-black/5 hover:text-[#181B22] whitespace-nowrap shrink-0 dark:text-[#9CA3AF] dark:hover:bg-white/5 dark:hover:text-white"
-          >
-            <Settings className="h-5 w-5" />
-            <span className="hidden sm:inline">Ajustes</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleOpenNewFromContext}
+              aria-label={
+                activeTab === 'libros'
+                  ? 'Nuevo libro'
+                  : activeTab === 'peliculas'
+                    ? 'Nueva película'
+                    : activeTab === 'inventario' && selectedArea !== 'todas'
+                      ? `Nuevo en ${selectedArea}`
+                      : 'Nuevo elemento'
+              }
+              className="flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#1F7A6C] px-3.5 text-sm font-semibold text-white transition-colors hover:bg-[#196358] whitespace-nowrap shrink-0 dark:bg-[#4FB3A2] dark:text-[#0C1214] dark:hover:bg-[#5FC4B3]"
+            >
+              <Plus className="h-4 w-4 stroke-[2.5]" />
+              <span>Nuevo</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowSettings(true)}
+              aria-label="Abrir ajustes y respaldo"
+              title="Ajustes y respaldo"
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-[#5A6270] transition-colors hover:bg-black/5 hover:text-[#181B22] shrink-0 dark:text-[#9CA3AF] dark:hover:bg-white/5 dark:hover:text-white"
+            >
+              <Settings className="h-5 w-5" />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -1151,15 +1186,7 @@ export default function App() {
       {/* Always-visible frictionless "+" capture button (contextual on Libros/Películas) */}
       <button
         type="button"
-        onClick={() => {
-          if (activeTab === 'libros') {
-            setMediaModal({ kind: 'libro', entry: null });
-          } else if (activeTab === 'peliculas') {
-            setMediaModal({ kind: 'pelicula', entry: null });
-          } else {
-            setShowQuickAdd(true);
-          }
-        }}
+        onClick={handleOpenNewFromContext}
         aria-label={
           activeTab === 'libros'
             ? 'Agregar nuevo libro'
@@ -1228,6 +1255,23 @@ export default function App() {
       {showQuickAdd && (
         <QuickAddModal
           existingAreas={availableAreas}
+          initialArea={
+            activeTab === 'inventario' && selectedArea !== 'todas'
+              ? selectedArea
+              : undefined
+          }
+          initialSubcategory={
+            activeTab === 'inventario' &&
+            selectedArea !== 'todas' &&
+            selectedSubcategory !== 'todas'
+              ? selectedSubcategory
+              : undefined
+          }
+          suggestedSubcategories={
+            activeTab === 'inventario' && selectedArea !== 'todas'
+              ? subcategoriesForSelectedArea
+              : []
+          }
           activeCount={activeItems.length}
           activeLimit={data.settings.activeLimit}
           onClose={() => setShowQuickAdd(false)}

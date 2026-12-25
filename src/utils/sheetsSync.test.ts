@@ -240,3 +240,19 @@ test('categories (areas) round-trip in Ajustes sheet and respect hand-edits from
   const mergedLocalWins = mergeSyncData(localEdited, restored);
   assert.deepEqual(mergedLocalWins.settings.areas, ['Portugués', 'Música', 'Teatro']);
 });
+
+test('enlaces_items round-trip through Google Sheets Ajustes tab', () => {
+  const seed = buildSeedData('2026-12-25');
+  seed.items = seed.items.map((i) =>
+    i.id === 'seed-danza-active'
+      ? { ...i, link: 'https://ejemplo.com/clase-piso' }
+      : i,
+  );
+  const serialized = serializeDataForSheets(seed);
+  const linksRow = serialized.ajustes?.find((r) => r.clave === 'enlaces_items');
+  assert.ok(linksRow && String(linksRow.valor).includes('seed-danza-active'));
+
+  const restored = deserializeDataFromSheets(serialized, seed.settings);
+  const danza = restored.items.find((i) => i.id === 'seed-danza-active');
+  assert.equal(danza?.link, 'https://ejemplo.com/clase-piso');
+});

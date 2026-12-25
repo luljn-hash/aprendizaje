@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowUp,
   ChevronRight,
+  ExternalLink,
   GripVertical,
   Plus,
   RefreshCw,
@@ -15,6 +16,7 @@ import {
   type MediaStatus,
 } from '../types';
 import {
+  buildSafeHref,
   computeMediaStats,
   filterAndSortMedia,
   formatRatingText,
@@ -352,6 +354,23 @@ export function MediaMirrorView({
                 </div>
 
                 <div className="flex items-center justify-between gap-3 sm:justify-end">
+                  {(() => {
+                    const href = buildSafeHref(entry.link);
+                    return href ? (
+                      <a
+                        href={href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        aria-label={`Abrir enlace de ${entry.title}`}
+                        title="Abrir enlace"
+                        className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-[#1F7A6C] transition-colors hover:bg-[#1F7A6C]/10 dark:text-[#4FB3A2] dark:hover:bg-[#4FB3A2]/10"
+                      >
+                        <ExternalLink className="h-4 w-4" />
+                      </a>
+                    ) : null;
+                  })()}
+
                   <div className="flex items-center gap-4 text-sm">
                     {(!isBook || (entry.rating && entry.rating > 0)) && (
                       <span

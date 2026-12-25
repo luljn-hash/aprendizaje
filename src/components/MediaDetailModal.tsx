@@ -156,6 +156,8 @@ export function MediaDetailModal({
       title: cleanedTitle,
       creator: draft.creator.trim(),
       year: (draft.year || '').trim() || undefined,
+      link: (draft.link || '').trim() || undefined,
+      notes: (draft.notes || '').trim() || undefined,
       tags: parseTagsList(tagsText),
       writings: finalWritings,
       quotes: finalQuotes,
@@ -488,23 +490,79 @@ export function MediaDetailModal({
             </div>
           </div>
 
-          {/* Summary / general impression */}
-          <div>
-            <label htmlFor="media-summary" className="mb-1 block text-sm font-medium">
-              Resumen / impresión personal
-            </label>
-            <textarea
-              id="media-summary"
-              rows={3}
-              value={draft.summary}
-              onChange={(e) => setDraft({ ...draft, summary: e.target.value })}
-              placeholder={
-                isBook
-                  ? 'De qué va para ti, ideas clave o qué te dejó...'
-                  : 'Qué te hizo sentir, escenas que guardas o por qué te importa...'
-              }
-              className="w-full rounded-xl border border-[#D4D9E1] bg-[#F6F7F8] p-3.5 text-sm leading-relaxed outline-none focus:border-[#1F7A6C] dark:border-[#2D3340] dark:bg-[#0F1115] dark:focus:border-[#4FB3A2]"
-            />
+          {/* Dedicated Link & Notes sections */}
+          <div className="space-y-4 border-t border-[#E4E7EC] pt-4 dark:border-[#252A35]">
+            <div>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label htmlFor="media-link" className="text-sm font-medium">
+                  Enlace{' '}
+                  <span className="font-normal text-[#5A6270] dark:text-[#9CA3AF]">
+                    (opcional)
+                  </span>
+                </label>
+                {(() => {
+                  const href = buildSafeHref(draft.link);
+                  return href ? (
+                    <a
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-[#1F7A6C] hover:underline dark:text-[#4FB3A2]"
+                    >
+                      Abrir
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  ) : null;
+                })()}
+              </div>
+              <input
+                id="media-link"
+                type="text"
+                value={draft.link || ''}
+                onChange={(e) => setDraft({ ...draft, link: e.target.value })}
+                placeholder={
+                  isBook
+                    ? 'https://... (PDF, Kindle, Goodreads, Drive)'
+                    : 'https://... (Letterboxd, IMDb, tráiler, archivo)'
+                }
+                className="min-h-[44px] w-full rounded-xl border border-[#D4D9E1] bg-[#F6F7F8] px-3.5 text-sm outline-none focus:border-[#1F7A6C] dark:border-[#2D3340] dark:bg-[#0F1115] dark:focus:border-[#4FB3A2]"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="media-summary" className="mb-1 block text-sm font-medium">
+                Resumen / impresión personal
+              </label>
+              <textarea
+                id="media-summary"
+                rows={3}
+                value={draft.summary}
+                onChange={(e) => setDraft({ ...draft, summary: e.target.value })}
+                placeholder={
+                  isBook
+                    ? 'De qué va para ti, ideas clave o qué te dejó...'
+                    : 'Qué te hizo sentir, escenas que guardas o por qué te importa...'
+                }
+                className="w-full rounded-xl border border-[#D4D9E1] bg-[#F6F7F8] p-3.5 text-sm leading-relaxed outline-none focus:border-[#1F7A6C] dark:border-[#2D3340] dark:bg-[#0F1115] dark:focus:border-[#4FB3A2]"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="media-notes" className="mb-1 block text-sm font-medium">
+                Notas{' '}
+                <span className="font-normal text-[#5A6270] dark:text-[#9CA3AF]">
+                  (opcional)
+                </span>
+              </label>
+              <textarea
+                id="media-notes"
+                rows={2}
+                value={draft.notes || ''}
+                onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
+                placeholder="Apuntes sueltos, quién te lo recomendó, dudas o conexiones..."
+                className="w-full rounded-xl border border-[#D4D9E1] bg-[#F6F7F8] p-3.5 text-sm leading-relaxed outline-none focus:border-[#1F7A6C] dark:border-[#2D3340] dark:bg-[#0F1115] dark:focus:border-[#4FB3A2]"
+              />
+            </div>
           </div>
 
           {/* Linked writings / summaries */}

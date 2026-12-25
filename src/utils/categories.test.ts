@@ -4,6 +4,7 @@ import {
   formatSubcategoriesMap,
   getItemSubcategoryLabel,
   getSubcategoriesForArea,
+  inferItemTypeForArea,
   matchesCategoryFilter,
   parseSubcategoriesMap,
 } from './categories';
@@ -138,4 +139,13 @@ test('subcategoria and Ajustes subcategorias round-trip and respect Sheets hand-
     tipo: 'danza',
   });
   assert.equal(customRow?.subcategory, 'Contemporáneo');
+});
+
+test('inferItemTypeForArea suggests smart item type from active category and subcategory', () => {
+  assert.equal(inferItemTypeForArea('Portugués', 'Poemas'), 'poema');
+  assert.equal(inferItemTypeForArea('Portugués'), 'idioma');
+  assert.equal(inferItemTypeForArea('Danza', 'Piso y espirales'), 'danza');
+  assert.equal(inferItemTypeForArea('Lectura', 'Novela'), 'libro');
+  assert.equal(inferItemTypeForArea('Cuerpo'), 'cuerpo');
+  assert.equal(inferItemTypeForArea('Cocina'), 'otro');
 });

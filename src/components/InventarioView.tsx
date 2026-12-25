@@ -1,5 +1,15 @@
 import { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, ChevronRight, CloudUpload, Download, GripVertical, Search, Upload } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronRight,
+  CloudUpload,
+  Download,
+  ExternalLink,
+  GripVertical,
+  Search,
+  Upload,
+} from 'lucide-react';
 import {
   ITEM_STATUSES,
   ITEM_TYPES,
@@ -11,6 +21,7 @@ import { formatShortDateEs, getWaitingDaysLeft } from '../utils/spacedRepetition
 import { matchesCategoryFilter } from '../utils/categories';
 import { getEffectiveLearningMode, getProgressStage } from '../utils/progressStages';
 import { sortItemsByPriority } from '../utils/priority';
+import { buildSafeHref } from '../utils/mediaLibrary';
 
 interface InventarioViewProps {
   items: LearningItem[];
@@ -104,7 +115,7 @@ export function InventarioView({
       if (!matchesCategoryFilter(item, areaFilter, subcategoryFilter)) return false;
       if (typeFilter !== 'todos' && item.type !== typeFilter) return false;
       if (q) {
-        const hay = `${item.title} ${item.area} ${item.subcategory || ''} ${item.notes} ${item.nextStep}`.toLowerCase();
+        const hay = `${item.title} ${item.area} ${item.subcategory || ''} ${item.link || ''} ${item.notes} ${item.nextStep}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -349,6 +360,23 @@ export function InventarioView({
                 </div>
 
                 <div className="flex items-center justify-between gap-2 sm:justify-end">
+                  {(() => {
+                    const href = buildSafeHref(item.link);
+                    return href ? (
+                      <a
+                        href={href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        aria-label={`Abrir enlace de ${item.title}`}
+                        title="Abrir enlace"
+                        className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-[#1F7A6C] transition-colors hover:bg-[#1F7A6C]/10 dark:text-[#4FB3A2] dark:hover:bg-[#4FB3A2]/10"
+                      >
+                        <ExternalLink className="h-4 w-4" />
+                      </a>
+                    ) : null;
+                  })()}
+
                   <span
                     className={`text-sm text-[#5A6270] dark:text-[#9CA3AF] ${
                       item.type === 'libro' && item.totalPages

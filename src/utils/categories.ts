@@ -142,3 +142,39 @@ export function parseSubcategoriesMap(raw: string): Record<string, string[]> {
   }
   return result;
 }
+
+/**
+ * Picks a sensible default ItemType when capturing inside an open category/subcategory tab.
+ */
+export function inferItemTypeForArea(
+  area: string,
+  subcategory?: string,
+): LearningItem['type'] {
+  const sub = (subcategory || '').trim().toLowerCase();
+  const a = area.trim().toLowerCase();
+
+  if (sub.includes('poema')) return 'poema';
+  if (sub.includes('novela') || sub.includes('libro') || sub.includes('ensayo') || sub.includes('cuento')) {
+    return 'libro';
+  }
+  if (sub.includes('danza')) return 'danza';
+  if (sub.includes('movilidad') || sub.includes('cuerpo') || sub.includes('respira')) return 'cuerpo';
+  if (sub.includes('verbo') || sub.includes('vocabulario') || sub.includes('idioma')) return 'idioma';
+
+  if (a.includes('lectura') || a.includes('libro')) return 'libro';
+  if (a.includes('danza')) return 'danza';
+  if (a.includes('cuerpo') || a.includes('voz') || a.includes('canto')) return 'cuerpo';
+  if (
+    a.includes('portugu') ||
+    a.includes('holand') ||
+    a.includes('ingl') ||
+    a.includes('franc') ||
+    a.includes('alem') ||
+    a.includes('ital') ||
+    a.includes('japon') ||
+    a.includes('idioma')
+  ) {
+    return 'idioma';
+  }
+  return 'otro';
+}

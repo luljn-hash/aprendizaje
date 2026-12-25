@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Pause, Play, Trash2, X } from 'lucide-react';
+import { Check, ExternalLink, Pause, Play, Trash2, X } from 'lucide-react';
 import {
   DEFAULT_AREAS,
   DIFFICULTY_LABELS,
@@ -20,6 +20,7 @@ import {
   getStagesForMode,
   stageIndexToProgress,
 } from '../utils/progressStages';
+import { buildSafeHref } from '../utils/mediaLibrary';
 
 interface ItemDetailModalProps {
   item: LearningItem;
@@ -68,6 +69,7 @@ export function ItemDetailModal({
       ...draft,
       title: draft.title.trim() || item.title,
       subcategory: (draft.subcategory || '').trim() || undefined,
+      link: (draft.link || '').trim() || undefined,
       progress: Math.max(0, Math.min(100, nextProgress)),
     });
     onClose();
@@ -444,6 +446,37 @@ export function ItemDetailModal({
               type="text"
               value={draft.doneDefinition}
               onChange={(e) => setDraft({ ...draft, doneDefinition: e.target.value })}
+              className="min-h-[44px] w-full rounded-xl border border-[#D4D9E1] bg-[#F6F7F8] px-3.5 text-sm outline-none focus:border-[#1F7A6C] dark:border-[#2D3340] dark:bg-[#0F1115] dark:focus:border-[#4FB3A2]"
+            />
+          </div>
+
+          <div>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label htmlFor="det-link" className="text-sm font-medium">
+                Enlace{' '}
+                <span className="font-normal text-[#5A6270] dark:text-[#9CA3AF]">(opcional)</span>
+              </label>
+              {(() => {
+                const href = buildSafeHref(draft.link);
+                return href ? (
+                  <a
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[#1F7A6C] hover:underline dark:text-[#4FB3A2]"
+                  >
+                    Abrir
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                ) : null;
+              })()}
+            </div>
+            <input
+              id="det-link"
+              type="text"
+              value={draft.link || ''}
+              onChange={(e) => setDraft({ ...draft, link: e.target.value })}
+              placeholder="https://... (video, clase, PDF, artículo)"
               className="min-h-[44px] w-full rounded-xl border border-[#D4D9E1] bg-[#F6F7F8] px-3.5 text-sm outline-none focus:border-[#1F7A6C] dark:border-[#2D3340] dark:bg-[#0F1115] dark:focus:border-[#4FB3A2]"
             />
           </div>

@@ -151,10 +151,12 @@ export function syncBooksFromInventory(
       const nextStatus = mapLearningStatusToMediaStatus(item.status);
       const nextCur = item.currentPage ?? existing.currentPage;
       const nextTot = item.totalPages ?? existing.totalPages;
+      const nextLink = existing.link || item.link;
       const changed =
         existing.sourceItemId !== item.id ||
         existing.currentPage !== nextCur ||
         existing.totalPages !== nextTot ||
+        existing.link !== nextLink ||
         (!existing.creator && Boolean(creator));
       if (changed) {
         next[existingIdx] = {
@@ -163,6 +165,7 @@ export function syncBooksFromInventory(
           creator: existing.creator || creator,
           currentPage: nextCur,
           totalPages: nextTot,
+          link: nextLink,
           status: existing.status === 'terminado' ? 'terminado' : nextStatus,
         };
         updatedCount += 1;
@@ -181,6 +184,8 @@ export function syncBooksFromInventory(
       currentPage: item.currentPage,
       totalPages: item.totalPages,
       summary: item.notes || '',
+      link: item.link,
+      notes: '',
       writings: [],
       quotes: [],
       tags,
@@ -257,6 +262,8 @@ export function filterAndSortMedia(
         entry.creator,
         entry.year || '',
         entry.summary,
+        entry.link || '',
+        entry.notes || '',
         ...entry.tags,
         ...entry.quotes.map((qt) => `${qt.text} ${qt.note || ''}`),
         ...entry.writings.map((w) => `${w.title} ${w.summary || ''} ${w.url || ''}`),
@@ -435,6 +442,8 @@ export function sanitizeMediaEntry(raw: unknown, fallbackDate: string): MediaEnt
         ? Math.max(0, Number(obj.durationMin) || 0)
         : undefined,
     summary: String(obj.summary ?? ''),
+    link: String(obj.link ?? '').trim() || undefined,
+    notes: String(obj.notes ?? '') || undefined,
     writings: Array.isArray(obj.writings)
       ? obj.writings
           .map((w) => sanitizeWriting(w, fallbackDate))
