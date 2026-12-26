@@ -1,19 +1,183 @@
-import { ITEM_TYPES, type LearningItem } from '../types';
+import { ITEM_TYPES, type ItemType, type LearningItem, type LearningRoute } from '../types';
 
-const TYPE_LABELS = Object.fromEntries(ITEM_TYPES.map((t) => [t.value, t.label])) as Record<
-  LearningItem['type'],
-  string
->;
+const BUILT_IN_TYPE_LABELS: Record<string, string> = Object.fromEntries(
+  ITEM_TYPES.map((t) => [t.value, t.label]),
+);
+
+const BUILT_IN_TYPE_SLUGS = new Set(ITEM_TYPES.map((t) => t.value));
+
+export interface TypeOption {
+  value: ItemType;
+  label: string;
+  isCustom: boolean;
+}
+
+/**
+ * Converts a user-entered type label (e.g. "Artículo corto", "Podcast")
+ * into a stable ASCII slug for storage in items, CSV, and Google Sheets.
+ */
+export function slugifyTypeValue(raw: string): string {
+  return String(raw ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
+/**
+ * Normalizes any raw type value from imports or Sheets without discarding custom types.
+ */
+export function normalizeItemType(raw: unknown): ItemType {
+  const slug = slugifyTypeValue(String(raw ?? ''));
+  return slug || 'otro';
+}
+
+function prettifyTypeSlug(slug: string): string {
+  const cleaned = slug.replace(/[_-]+/g, ' ').trim();
+  if (!cleaned) return 'Otro';
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
+/**
+ * Resolves the user-facing Spanish label for a built-in or custom ItemType.
+ */
+export function getTypeLabel(type: string, customTypes?: string[]): string {
+  const slug = slugifyTypeValue(type);
+  if (!slug) return 'Otro';
+  if (BUILT_IN_TYPE_LABELS[slug]) return BUILT_IN_TYPE_LABELS[slug];
+  if (Array.isArray(customTypes)) {
+    const match = customTypes.find((label) => slugifyTypeValue(label) === slug);
+    if (match) return match.trim();
+  }
+  return prettifyTypeSlug(type);
+}
+
+/**
+ * Returns built-in types followed by deduplicated custom types and any extra types
+ * referenced by existing items or route steps.
+ */
+export function getTypeOptions(
+  customTypes?: string[],
+  items?: Pick<LearningItem, 'type'>[],
+  routes?: Pick<LearningRoute, 'steps'>[],
+): TypeOption[] {
+  const seen = new Set<string>();
+  const options: TypeOption[] = [];
+
+  for (const builtIn of ITEM_TYPES) {
+    seen.add(builtIn.value);
+    options.push({ value: builtIn.value, label: builtIn.label, isCustom: false });
+  }
+
+  const pushCustom = (raw: string, forceLabel?: string) => {
+    const slug = slugifyTypeValue(raw);
+    if (!slug || seen.has(slug)) return;
+    seen.add(slug);
+    options.push({
+      value: slug,
+      label: (forceLabel ?? raw).trim() || prettifyTypeSlug(slug),
+      isCustom: !BUILT_IN_TYPE_SLUGS.has(slug as never),
+    });
+  };
+
+  if (Array.isArray(customTypes)) {
+    for (const label of customTypes) {
+      if (typeof label === 'string' && label.trim()) {
+        pushCustom(label, label.trim());
+      }
+    }
+  }
+
+  if (Array.isArray(items)) {
+    for (const item of items) {
+      if (item.type) pushCustom(item.type, prettifyTypeSlug(item.type));
+    }
+  }
+
+  if (Array.isArray(routes)) {
+    for (const route of routes) {
+      for (const step of route.steps || []) {
+        if (step.type) pushCustom(step.type, prettifyTypeSlug(step.type));
+      }
+    }
+  }
+
+  return options;
+}
+
+/**
+ * Adds a custom type label if it is non-empty and does not collide with an existing
+ * built-in or custom type (by slug). Always returns the resolved slug and label.
+ */
+export function addCustomType(
+  existing: string[] | undefined,
+  rawLabel: string,
+): { list: string[]; value: ItemType; label: string; added: boolean } {
+  const cleanList = Array.isArray(existing)
+    ? existing.map((t) => String(t).trim()).filter(Boolean)
+    : [];
+  const label = rawLabel.trim();
+  const slug = slugifyTypeValue(label);
+  if (!label || !slug) {
+    return { list: cleanList, value: 'otro', label: 'Otro', added: false };
+  }
+  if (BUILT_IN_TYPE_LABELS[slug]) {
+    return {
+      list: cleanList,
+      value: slug,
+      label: BUILT_IN_TYPE_LABELS[slug],
+      added: false,
+    };
+  }
+  const existingMatch = cleanList.find((item) => slugifyTypeValue(item) === slug);
+  if (existingMatch) {
+    return {
+      list: cleanList,
+      value: slug,
+      label: existingMatch,
+      added: false,
+    };
+  }
+  return {
+    list: [...cleanList, label],
+    value: slug,
+    label,
+    added: true,
+  };
+}
+
+/**
+ * Filters a raw list of custom type labels from Sheets/storage, removing blanks,
+ * duplicates by slug, and built-in type names.
+ */
+export function sanitizeCustomTypes(rawList: string[]): string[] {
+  const seen = new Set<string>(BUILT_IN_TYPE_SLUGS);
+  const result: string[] = [];
+  for (const raw of rawList) {
+    const label = String(raw ?? '').trim();
+    if (!label) continue;
+    const slug = slugifyTypeValue(label);
+    if (!slug || seen.has(slug)) continue;
+    seen.add(slug);
+    result.push(label);
+  }
+  return result;
+}
 
 /**
  * Returns the display subcategory for an item.
- * Falls back to the item's type label (e.g. "Poema", "Libro") when untagged
+ * Falls back to the item's type label (e.g. "Poema", "Libro", or custom type) when untagged
  * so every item remains reachable from the subcategory tabs.
  */
-export function getItemSubcategoryLabel(item: Pick<LearningItem, 'subcategory' | 'type'>): string {
+export function getItemSubcategoryLabel(
+  item: Pick<LearningItem, 'subcategory' | 'type'>,
+  customTypes?: string[],
+): string {
   const custom = (item.subcategory || '').trim();
   if (custom) return custom;
-  return TYPE_LABELS[item.type] || 'Otro';
+  return getTypeLabel(item.type, customTypes);
 }
 
 function getCustomSubcategories(
@@ -39,6 +203,7 @@ export function getSubcategoriesForArea(
   items: LearningItem[],
   area: string,
   customMap?: Record<string, string[]>,
+  customTypes?: string[],
 ): string[] {
   const target = area.trim().toLowerCase();
   if (!target || target === 'todas') return [];
@@ -56,7 +221,7 @@ export function getSubcategoriesForArea(
 
   for (const item of items) {
     if (item.area.trim().toLowerCase() !== target) continue;
-    pushUnique(getItemSubcategoryLabel(item));
+    pushUnique(getItemSubcategoryLabel(item, customTypes));
   }
 
   for (const custom of getCustomSubcategories(area, customMap)) {
@@ -73,12 +238,13 @@ export function matchesCategoryFilter(
   item: LearningItem,
   area: string,
   subcategory: string,
+  customTypes?: string[],
 ): boolean {
   if (area !== 'todas' && item.area.trim().toLowerCase() !== area.trim().toLowerCase()) {
     return false;
   }
   if (subcategory !== 'todas') {
-    const label = getItemSubcategoryLabel(item);
+    const label = getItemSubcategoryLabel(item, customTypes);
     if (label.toLowerCase() !== subcategory.trim().toLowerCase()) return false;
   }
   return true;

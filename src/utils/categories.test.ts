@@ -1,12 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  addCustomType,
   formatSubcategoriesMap,
   getItemSubcategoryLabel,
   getSubcategoriesForArea,
+  getTypeLabel,
+  getTypeOptions,
   inferItemTypeForArea,
   matchesCategoryFilter,
+  normalizeItemType,
   parseSubcategoriesMap,
+  sanitizeCustomTypes,
+  slugifyTypeValue,
 } from './categories';
 import { rowToLearningItem } from './importers';
 import {
@@ -148,4 +154,43 @@ test('inferItemTypeForArea suggests smart item type from active category and sub
   assert.equal(inferItemTypeForArea('Lectura', 'Novela'), 'libro');
   assert.equal(inferItemTypeForArea('Cuerpo'), 'cuerpo');
   assert.equal(inferItemTypeForArea('Cocina'), 'otro');
+});
+
+test('custom item types slugify, deduplicate, resolve labels, and preserve on import', () => {
+  assert.equal(slugifyTypeValue('Artículo corto'), 'articulo_corto');
+  assert.equal(normalizeItemType('Podcast'), 'podcast');
+  assert.equal(normalizeItemType(''), 'otro');
+
+  const added1 = addCustomType([], 'Ensayo');
+  assert.equal(added1.added, true);
+  assert.equal(added1.value, 'ensayo');
+  assert.equal(added1.label, 'Ensayo');
+  assert.deepEqual(added1.list, ['Ensayo']);
+
+  const addedDup = addCustomType(added1.list, 'ensayo');
+  assert.equal(addedDup.added, false);
+  assert.deepEqual(addedDup.list, ['Ensayo']);
+
+  const addedBuiltIn = addCustomType(added1.list, 'Libro');
+  assert.equal(addedBuiltIn.added, false);
+  assert.equal(addedBuiltIn.value, 'libro');
+  assert.deepEqual(addedBuiltIn.list, ['Ensayo']);
+
+  const sanitized = sanitizeCustomTypes(['Podcast', 'libro', 'podcast', 'Artículo corto', '  ']);
+  assert.deepEqual(sanitized, ['Podcast', 'Artículo corto']);
+
+  assert.equal(getTypeLabel('articulo_corto', sanitized), 'Artículo corto');
+  assert.equal(getTypeLabel('video_ensayo', sanitized), 'Video ensayo');
+  assert.equal(getItemSubcategoryLabel({ type: 'podcast', subcategory: '' }, sanitized), 'Podcast');
+
+  const opts = getTypeOptions(sanitized, [{ type: 'taller' }]);
+  assert.ok(opts.some((o) => o.value === 'podcast' && o.label === 'Podcast' && o.isCustom));
+  assert.ok(opts.some((o) => o.value === 'taller' && o.label === 'Taller' && o.isCustom));
+
+  const imported = rowToLearningItem({
+    titulo: 'Episodio sobre Pessoa',
+    area: 'Portugués',
+    tipo: 'Podcast',
+  });
+  assert.equal(imported?.type, 'podcast');
 });

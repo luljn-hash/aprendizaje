@@ -1,15 +1,27 @@
 import React, { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
-import { DEFAULT_AREAS, ITEM_TYPES, type ItemType } from '../types';
+import { DEFAULT_AREAS, type ItemType } from '../types';
+import { type TypeOption } from '../utils/categories';
 import { parseBulkTitles } from '../utils/importers';
+import { InlineCreatableSelect } from './InlineCreatableSelect';
 
 interface BulkImportModalProps {
   existingAreas: string[];
+  typeOptions: TypeOption[];
+  onCreateArea: (rawName: string) => string;
+  onCreateType: (rawLabel: string) => ItemType;
   onClose: () => void;
   onImport: (titles: string[], area: string, type: ItemType) => void;
 }
 
-export function BulkImportModal({ existingAreas, onClose, onImport }: BulkImportModalProps) {
+export function BulkImportModal({
+  existingAreas,
+  typeOptions,
+  onCreateArea,
+  onCreateType,
+  onClose,
+  onImport,
+}: BulkImportModalProps) {
   const allAreas = existingAreas.length > 0 ? existingAreas : DEFAULT_AREAS;
   const [rawText, setRawText] = useState('');
   const [area, setArea] = useState(
@@ -19,6 +31,10 @@ export function BulkImportModal({ existingAreas, onClose, onImport }: BulkImport
   const [error, setError] = useState('');
 
   const parsedTitles = useMemo(() => parseBulkTitles(rawText), [rawText]);
+  const areaOptions = useMemo(
+    () => Array.from(new Set([...allAreas, area].filter(Boolean))).map((a) => ({ value: a, label: a })),
+    [allAreas, area],
+  );
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -60,41 +76,29 @@ export function BulkImportModal({ existingAreas, onClose, onImport }: BulkImport
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="bulk-area" className="mb-1.5 block text-sm font-medium">
-                Área
-              </label>
-              <select
-                id="bulk-area"
-                value={area}
-                onChange={(e) => setArea(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-[#D4D9E1] bg-[#F6F7F8] px-3 text-sm outline-none focus:border-[#1F7A6C] dark:border-[#2D3340] dark:bg-[#0F1115] dark:focus:border-[#4FB3A2]"
-              >
-                {allAreas.map((a) => (
-                  <option key={a} value={a}>
-                    {a}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="bulk-type" className="mb-1.5 block text-sm font-medium">
-                Tipo
-              </label>
-              <select
-                id="bulk-type"
-                value={type}
-                onChange={(e) => setType(e.target.value as ItemType)}
-                className="min-h-[44px] w-full rounded-xl border border-[#D4D9E1] bg-[#F6F7F8] px-3 text-sm outline-none focus:border-[#1F7A6C] dark:border-[#2D3340] dark:bg-[#0F1115] dark:focus:border-[#4FB3A2]"
-              >
-                {ITEM_TYPES.map((t) => (
-                  <option key={t.value} value={t.value}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <InlineCreatableSelect
+              id="bulk-area"
+              label="Área"
+              value={area}
+              options={areaOptions}
+              addButtonText="Nueva"
+              addOptionLabel="＋ Nueva área…"
+              placeholder="Ej. Filosofía, Cocina..."
+              onChange={(nextArea) => setArea(nextArea)}
+              onCreate={onCreateArea}
+            />
+            <InlineCreatableSelect
+              id="bulk-type"
+              label="Tipo"
+              value={type}
+              options={typeOptions.map((t) => ({ value: t.value, label: t.label }))}
+              addButtonText="Nuevo"
+              addOptionLabel="＋ Nuevo tipo…"
+              placeholder="Ej. Ensayo, Podcast..."
+              onChange={(nextType) => setType(nextType)}
+              onCreate={onCreateType}
+            />
           </div>
 
           <div>

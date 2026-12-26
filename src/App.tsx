@@ -39,7 +39,12 @@ import {
   pullFromGoogleSheets,
   pushToGoogleSheets,
 } from './utils/sheetsSync';
-import { getSubcategoriesForArea } from './utils/categories';
+import {
+  addCustomType,
+  getSubcategoriesForArea,
+  getTypeOptions,
+  inferItemTypeForArea,
+} from './utils/categories';
 import { getEffectiveLearningMode, getNextProgressStage } from './utils/progressStages';
 import { moveItemInVisibleList, reorderItemIds, sortItemsByPriority } from './utils/priority';
 import {
@@ -56,7 +61,6 @@ import { RutasView } from './components/RutasView';
 import { RevisionView } from './components/RevisionView';
 import { MediaMirrorView } from './components/MediaMirrorView';
 import { MediaDetailModal } from './components/MediaDetailModal';
-import { QuickAddModal } from './components/QuickAddModal';
 import { CommitmentModal } from './components/CommitmentModal';
 import { BulkImportModal } from './components/BulkImportModal';
 import { ItemDetailModal } from './components/ItemDetailModal';
@@ -75,7 +79,8 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('hoy');
   const [selectedArea, setSelectedArea] = useState<string>('todas');
   const [selectedSubcategory, setSelectedSubcategory] = useState<string>('todas');
-  const [showQuickAdd, setShowQuickAdd] = useState(false);
+  const [createDraft, setCreateDraft] = useState<LearningItem | null>(null);
+  const [createHasAutoCategory, setCreateHasAutoCategory] = useState(false);
   const [showBulkImport, setShowBulkImport] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [detailItemId, setDetailItemId] = useState<string | null>(null);
@@ -161,14 +166,20 @@ export default function App() {
     return Array.from(merged).filter(Boolean);
   }, [availableAreas, data.items]);
 
+  const typeOptions = useMemo(
+    () => getTypeOptions(data.settings.customTypes, data.items, data.routes),
+    [data.settings.customTypes, data.items, data.routes],
+  );
+
   const subcategoriesForSelectedArea = useMemo(
     () =>
       getSubcategoriesForArea(
         data.items,
         selectedArea,
         data.settings.subcategoriesByArea,
+        data.settings.customTypes,
       ),
-    [data.items, selectedArea, data.settings.subcategoriesByArea],
+    [data.items, selectedArea, data.settings.subcategoriesByArea, data.settings.customTypes],
   );
 
   const handleSelectAreaTab = (area: string) => {
@@ -335,6 +346,7 @@ export default function App() {
       data.items,
       area,
       data.settings.subcategoriesByArea,
+      data.settings.customTypes,
     );
     const existing = currentSubs.find(
       (s) => s.trim().toLowerCase() === cleaned.toLowerCase(),
@@ -369,6 +381,54 @@ export default function App() {
     showToast(`Subcategoría «${cleaned}» agregada a ${area}.`);
   };
 
+  const handleCreateAreaInline = (rawName: string): string => {
+    const cleaned = rawName.trim();
+    if (!cleaned) return availableAreas[0] || DEFAULT_AREAS[0];
+    const existing = tabAreas.find(
+      (a) => a.trim().toLowerCase() === cleaned.toLowerCase(),
+    );
+    if (existing) {
+      return existing;
+    }
+    const stamp = new Date().toISOString();
+    setData((prev) => {
+      const base =
+        prev.settings.areas && prev.settings.areas.length > 0
+          ? prev.settings.areas
+          : [...DEFAULT_AREAS];
+      const alreadyInSettings = base.some(
+        (a) => a.trim().toLowerCase() === cleaned.toLowerCase(),
+      );
+      return {
+        ...prev,
+        settings: {
+          ...prev.settings,
+          areas: alreadyInSettings ? base : [...base, cleaned],
+          areasUpdatedAt: stamp,
+        },
+      };
+    });
+    showToast(`Categoría «${cleaned}» creada.`);
+    return cleaned;
+  };
+
+  const handleCreateTypeInline = (rawLabel: string): ItemType => {
+    const outcome = addCustomType(dataRef.current.settings.customTypes, rawLabel);
+    if (outcome.added) {
+      const stamp = new Date().toISOString();
+      setData((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          customTypes: addCustomType(prev.settings.customTypes, rawLabel).list,
+          areasUpdatedAt: stamp,
+        },
+      }));
+      showToast(`Tipo «${outcome.label}» creado.`);
+    }
+    return outcome.value;
+  };
+
   const activeItems = useMemo(
     () => data.items.filter((i) => i.status === 'activo'),
     [data.items],
@@ -384,34 +444,18 @@ export default function App() {
     activeDates: recordActiveDate(prev.settings.activeDates, today),
   });
 
-  const handleQuickAdd = (payload: {
-    title: string;
-    area: string;
-    subcategory?: string;
-    type: ItemType;
-    destination: 'sala_espera' | 'pausado' | 'activo';
-    link?: string;
-    notes?: string;
-  }) => {
+  const handleCreateItem = (
+    draftItem: LearningItem,
+    destination: 'sala_espera' | 'pausado' | 'activo',
+  ) => {
     const newItem: LearningItem = {
-      id: generateId('item'),
-      title: payload.title,
-      type: payload.type,
-      area: payload.area,
-      subcategory: payload.subcategory,
-      status: payload.destination,
-      difficulty: 2,
-      why: '',
-      doneDefinition: '',
+      ...draftItem,
+      id: draftItem.id || generateId('item'),
+      status: destination,
       createdAt: today,
-      waitingUntil:
-        payload.destination === 'sala_espera' ? computeWaitingUntil(today) : undefined,
-      startedAt: payload.destination === 'activo' ? today : undefined,
-      lastActivityDate: payload.destination === 'activo' ? today : undefined,
-      progress: 0,
-      nextStep: '',
-      link: payload.link,
-      notes: payload.notes || '',
+      waitingUntil: destination === 'sala_espera' ? computeWaitingUntil(today) : undefined,
+      startedAt: destination === 'activo' ? today : undefined,
+      lastActivityDate: destination === 'activo' ? today : undefined,
       reviewStage: 0,
       goodReviewStreak: 0,
       reviewHistory: [],
@@ -419,15 +463,16 @@ export default function App() {
     setData((prev) => ({
       ...prev,
       items: [newItem, ...prev.items],
-      settings: payload.destination === 'activo' ? markActivity(prev) : prev.settings,
+      settings: destination === 'activo' ? markActivity(prev) : prev.settings,
     }));
-    setShowQuickAdd(false);
+    setCreateDraft(null);
+    setCreateHasAutoCategory(false);
     showToast(
-      payload.destination === 'sala_espera'
-        ? `Guardado en ${payload.area} (espera 7 días).`
-        : payload.destination === 'activo'
-          ? `Agregado a activos en ${payload.area}.`
-          : `Guardado en estantería (${payload.area}).`,
+      destination === 'sala_espera'
+        ? `Guardado en ${newItem.area} (espera 7 días).`
+        : destination === 'activo'
+          ? `Agregado a activos en ${newItem.area}.`
+          : `Guardado en estantería (${newItem.area}).`,
     );
   };
 
@@ -437,7 +482,32 @@ export default function App() {
     } else if (activeTab === 'peliculas') {
       setMediaModal({ kind: 'pelicula', entry: null });
     } else {
-      setShowQuickAdd(true);
+      const hasAuto = activeTab === 'inventario' && selectedArea !== 'todas';
+      const startArea = hasAuto
+        ? selectedArea
+        : availableAreas[0] || DEFAULT_AREAS[0];
+      const startSub =
+        hasAuto && selectedSubcategory !== 'todas' ? selectedSubcategory : undefined;
+      setCreateHasAutoCategory(hasAuto);
+      setCreateDraft({
+        id: generateId('item'),
+        title: '',
+        type: hasAuto ? inferItemTypeForArea(startArea, startSub) : 'libro',
+        area: startArea,
+        subcategory: startSub,
+        status: 'sala_espera',
+        difficulty: 2,
+        why: '',
+        doneDefinition: '',
+        createdAt: today,
+        progress: 0,
+        nextStep: '',
+        link: '',
+        notes: '',
+        reviewStage: 0,
+        goodReviewStreak: 0,
+        reviewHistory: [],
+      });
     }
   };
 
@@ -1106,6 +1176,8 @@ export default function App() {
             items={data.items}
             itemOrder={data.settings.itemOrder}
             availableAreas={availableAreas}
+            typeOptions={typeOptions}
+            customTypes={data.settings.customTypes}
             areaFilter={selectedArea}
             subcategoryFilter={selectedSubcategory}
             onAreaFilterChange={(area) => {
@@ -1138,6 +1210,8 @@ export default function App() {
         {activeTab === 'rutas' && (
           <RutasView
             routes={data.routes}
+            typeOptions={typeOptions}
+            onCreateType={handleCreateTypeInline}
             onUpdateRoutes={handleUpdateRoutes}
             onStartRouteStep={handleStartRouteStep}
           />
@@ -1252,36 +1326,40 @@ export default function App() {
       )}
 
       {/* Modals */}
-      {showQuickAdd && (
-        <QuickAddModal
+      {createDraft && (
+        <ItemDetailModal
+          mode="create"
+          item={createDraft}
           existingAreas={availableAreas}
-          initialArea={
-            activeTab === 'inventario' && selectedArea !== 'todas'
-              ? selectedArea
-              : undefined
-          }
-          initialSubcategory={
-            activeTab === 'inventario' &&
-            selectedArea !== 'todas' &&
-            selectedSubcategory !== 'todas'
-              ? selectedSubcategory
-              : undefined
-          }
-          suggestedSubcategories={
-            activeTab === 'inventario' && selectedArea !== 'todas'
-              ? subcategoriesForSelectedArea
-              : []
+          typeOptions={typeOptions}
+          hasAutoCategory={createHasAutoCategory}
+          getSuggestedSubcategories={(area) =>
+            getSubcategoriesForArea(
+              data.items,
+              area,
+              data.settings.subcategoriesByArea,
+              data.settings.customTypes,
+            )
           }
           activeCount={activeItems.length}
           activeLimit={data.settings.activeLimit}
-          onClose={() => setShowQuickAdd(false)}
-          onSave={handleQuickAdd}
+          today={today}
+          onClose={() => {
+            setCreateDraft(null);
+            setCreateHasAutoCategory(false);
+          }}
+          onCreateArea={handleCreateAreaInline}
+          onCreateType={handleCreateTypeInline}
+          onCreate={handleCreateItem}
         />
       )}
 
       {showBulkImport && (
         <BulkImportModal
           existingAreas={availableAreas}
+          typeOptions={typeOptions}
+          onCreateArea={handleCreateAreaInline}
+          onCreateType={handleCreateTypeInline}
           onClose={() => setShowBulkImport(false)}
           onImport={handleBulkImport}
         />
@@ -1300,15 +1378,22 @@ export default function App() {
 
       {detailItem && (
         <ItemDetailModal
+          mode="edit"
           item={detailItem}
           existingAreas={availableAreas}
-          suggestedSubcategories={getSubcategoriesForArea(
-            data.items,
-            detailItem.area,
-            data.settings.subcategoriesByArea,
-          )}
+          typeOptions={typeOptions}
+          getSuggestedSubcategories={(area) =>
+            getSubcategoriesForArea(
+              data.items,
+              area,
+              data.settings.subcategoriesByArea,
+              data.settings.customTypes,
+            )
+          }
           today={today}
           onClose={() => setDetailItemId(null)}
+          onCreateArea={handleCreateAreaInline}
+          onCreateType={handleCreateTypeInline}
           onUpdate={handleUpdateItem}
           onDelete={handleDeleteItem}
           onRequestActivate={(item) => setCommitTarget(item)}

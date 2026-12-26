@@ -12,13 +12,11 @@ import {
 } from 'lucide-react';
 import {
   ITEM_STATUSES,
-  ITEM_TYPES,
   type ItemStatus,
-  type ItemType,
   type LearningItem,
 } from '../types';
 import { formatShortDateEs, getWaitingDaysLeft } from '../utils/spacedRepetition';
-import { matchesCategoryFilter } from '../utils/categories';
+import { getTypeLabel, matchesCategoryFilter, type TypeOption } from '../utils/categories';
 import { getEffectiveLearningMode, getProgressStage } from '../utils/progressStages';
 import { sortItemsByPriority } from '../utils/priority';
 import { buildSafeHref } from '../utils/mediaLibrary';
@@ -27,6 +25,8 @@ interface InventarioViewProps {
   items: LearningItem[];
   itemOrder?: string[];
   availableAreas?: string[];
+  typeOptions: TypeOption[];
+  customTypes?: string[];
   areaFilter: string;
   subcategoryFilter: string;
   onAreaFilterChange: (area: string) => void;
@@ -52,19 +52,12 @@ const STATUS_LABEL: Record<ItemStatus, string> = {
   dominado: 'Dominado',
 };
 
-const TYPE_LABEL: Record<ItemType, string> = {
-  libro: 'Libro',
-  poema: 'Poema',
-  idioma: 'Idioma',
-  danza: 'Danza',
-  cuerpo: 'Cuerpo',
-  otro: 'Otro',
-};
-
 export function InventarioView({
   items,
   itemOrder = [],
   availableAreas = [],
+  typeOptions,
+  customTypes = [],
   areaFilter,
   subcategoryFilter,
   onAreaFilterChange,
@@ -112,16 +105,17 @@ export function InventarioView({
       if (shelf === 'todo' && statusFilter !== 'todos' && item.status !== statusFilter) {
         return false;
       }
-      if (!matchesCategoryFilter(item, areaFilter, subcategoryFilter)) return false;
+      if (!matchesCategoryFilter(item, areaFilter, subcategoryFilter, customTypes)) return false;
       if (typeFilter !== 'todos' && item.type !== typeFilter) return false;
       if (q) {
-        const hay = `${item.title} ${item.area} ${item.subcategory || ''} ${item.link || ''} ${item.notes} ${item.nextStep}`.toLowerCase();
+        const typeLabel = getTypeLabel(item.type, customTypes);
+        const hay = `${item.title} ${item.area} ${item.subcategory || ''} ${typeLabel} ${item.link || ''} ${item.notes} ${item.nextStep}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
     return sortItemsByPriority(matching, itemOrder);
-  }, [items, itemOrder, shelf, statusFilter, areaFilter, subcategoryFilter, typeFilter, query]);
+  }, [items, itemOrder, shelf, statusFilter, areaFilter, subcategoryFilter, typeFilter, query, customTypes]);
 
   const visibleIds = useMemo(() => filtered.map((i) => i.id), [filtered]);
 
@@ -238,7 +232,7 @@ export function InventarioView({
           className="min-h-[44px] rounded-xl border border-[#D4D9E1] bg-white px-3 text-sm outline-none focus:border-[#1F7A6C] dark:border-[#2D3340] dark:bg-[#161920] dark:focus:border-[#4FB3A2]"
         >
           <option value="todos">Todos los tipos</option>
-          {ITEM_TYPES.map((t) => (
+          {typeOptions.map((t) => (
             <option key={t.value} value={t.value}>
               {t.label}
             </option>
@@ -353,7 +347,7 @@ export function InventarioView({
                     <p className="truncate text-base font-medium leading-snug">{item.title}</p>
                     <p className="mt-0.5 text-sm text-[#5A6270] dark:text-[#9CA3AF]">
                       {STATUS_LABEL[item.status]} · {item.area}
-                      {item.subcategory ? ` · ${item.subcategory}` : ` · ${TYPE_LABEL[item.type]}`} · Nivel{' '}
+                      {item.subcategory ? ` · ${item.subcategory}` : ` · ${getTypeLabel(item.type, customTypes)}`} · Nivel{' '}
                       <span className="font-mono tabular-nums">{item.difficulty}/5</span>
                     </p>
                   </button>

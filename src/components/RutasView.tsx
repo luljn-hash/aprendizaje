@@ -3,20 +3,29 @@ import { ArrowDown, ArrowUp, Check, GripVertical, Plus, Trash2 } from 'lucide-re
 import {
   DIFFICULTY_LABELS,
   type DifficultyLevel,
-  ITEM_TYPES,
   type ItemType,
   type LearningRoute,
   type RouteStep,
 } from '../types';
+import { type TypeOption } from '../utils/categories';
 import { generateId, getSuggestedNextStep } from '../utils/spacedRepetition';
+import { InlineCreatableSelect } from './InlineCreatableSelect';
 
 interface RutasViewProps {
   routes: LearningRoute[];
+  typeOptions: TypeOption[];
+  onCreateType: (rawLabel: string) => ItemType;
   onUpdateRoutes: (routes: LearningRoute[]) => void;
   onStartRouteStep: (route: LearningRoute, step: RouteStep) => void;
 }
 
-export function RutasView({ routes, onUpdateRoutes, onStartRouteStep }: RutasViewProps) {
+export function RutasView({
+  routes,
+  typeOptions,
+  onCreateType,
+  onUpdateRoutes,
+  onStartRouteStep,
+}: RutasViewProps) {
   const [selectedId, setSelectedId] = useState(routes[0]?.id || '');
   const [newRouteArea, setNewRouteArea] = useState('');
   const [addingRoute, setAddingRoute] = useState(false);
@@ -242,31 +251,36 @@ export function RutasView({ routes, onUpdateRoutes, onStartRouteStep }: RutasVie
                   placeholder="Descripción breve (opcional)"
                   className="min-h-[44px] w-full rounded-xl border border-[#D4D9E1] bg-[#F6F7F8] px-3.5 text-sm outline-none focus:border-[#1F7A6C] dark:border-[#2D3340] dark:bg-[#0F1115] dark:focus:border-[#4FB3A2]"
                 />
-                <div className="grid grid-cols-2 gap-3">
-                  <select
-                    aria-label="Tipo del paso"
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <InlineCreatableSelect
+                    id="route-step-type"
+                    label="Tipo"
                     value={stepType}
-                    onChange={(e) => setStepType(e.target.value as ItemType)}
-                    className="min-h-[44px] rounded-xl border border-[#D4D9E1] bg-[#F6F7F8] px-3 text-sm outline-none dark:border-[#2D3340] dark:bg-[#0F1115]"
-                  >
-                    {ITEM_TYPES.map((t) => (
-                      <option key={t.value} value={t.value}>
-                        {t.label}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    aria-label="Dificultad del paso"
-                    value={stepDifficulty}
-                    onChange={(e) => setStepDifficulty(Number(e.target.value) as DifficultyLevel)}
-                    className="min-h-[44px] rounded-xl border border-[#D4D9E1] bg-[#F6F7F8] px-3 text-sm outline-none dark:border-[#2D3340] dark:bg-[#0F1115]"
-                  >
-                    {([1, 2, 3, 4, 5] as DifficultyLevel[]).map((d) => (
-                      <option key={d} value={d}>
-                        Nivel {d} · {DIFFICULTY_LABELS[d]}
-                      </option>
-                    ))}
-                  </select>
+                    options={typeOptions.map((t) => ({ value: t.value, label: t.label }))}
+                    addButtonText="Nuevo"
+                    addOptionLabel="＋ Nuevo tipo…"
+                    placeholder="Ej. Ensayo, Podcast..."
+                    onChange={(nextType) => setStepType(nextType)}
+                    onCreate={onCreateType}
+                  />
+                  <div>
+                    <label htmlFor="route-step-diff" className="mb-1 block text-sm font-medium">
+                      Dificultad
+                    </label>
+                    <select
+                      id="route-step-diff"
+                      aria-label="Dificultad del paso"
+                      value={stepDifficulty}
+                      onChange={(e) => setStepDifficulty(Number(e.target.value) as DifficultyLevel)}
+                      className="min-h-[44px] w-full rounded-xl border border-[#D4D9E1] bg-[#F6F7F8] px-3 text-sm outline-none dark:border-[#2D3340] dark:bg-[#0F1115]"
+                    >
+                      {([1, 2, 3, 4, 5] as DifficultyLevel[]).map((d) => (
+                        <option key={d} value={d}>
+                          Nivel {d} · {DIFFICULTY_LABELS[d]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
                 <div className="flex justify-end gap-2">
                   <button

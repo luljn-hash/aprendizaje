@@ -8,6 +8,7 @@ import {
   type LearningRoute,
 } from '../types';
 import { computeWaitingUntil, formatLocalDate, generateId } from './spacedRepetition';
+import { normalizeItemType } from './categories';
 
 export function parseBulkTitles(rawText: string): string[] {
   const seen = new Set<string>();
@@ -146,9 +147,7 @@ export function itemsToCsv(items: LearningItem[]): string {
 }
 
 function normalizeType(val: string | undefined): ItemType {
-  const v = (val || '').toLowerCase().trim();
-  const valid: ItemType[] = ['libro', 'poema', 'idioma', 'danza', 'cuerpo', 'otro'];
-  return valid.includes(v as ItemType) ? (v as ItemType) : 'otro';
+  return normalizeItemType(val);
 }
 
 function normalizeStatus(val: string | undefined): ItemStatus {

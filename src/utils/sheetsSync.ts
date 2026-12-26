@@ -13,7 +13,12 @@ import {
 } from '../types';
 import { rowToLearningItem } from './importers';
 import { formatLocalDate, generateId } from './spacedRepetition';
-import { formatSubcategoriesMap, parseSubcategoriesMap } from './categories';
+import {
+  formatSubcategoriesMap,
+  normalizeItemType,
+  parseSubcategoriesMap,
+  sanitizeCustomTypes,
+} from './categories';
 import {
   deserializeMediaFromAjustes,
   mergeMediaEntries,
@@ -140,9 +145,7 @@ function normalizeDateCell(value: unknown): string | undefined {
 }
 
 function normalizeType(val: unknown): ItemType {
-  const v = String(val ?? '').toLowerCase().trim();
-  const valid: ItemType[] = ['libro', 'poema', 'idioma', 'danza', 'cuerpo', 'otro'];
-  return valid.includes(v as ItemType) ? (v as ItemType) : 'otro';
+  return normalizeItemType(val);
 }
 
 function normalizeDifficulty(val: unknown): DifficultyLevel {
@@ -248,6 +251,7 @@ export function serializeDataForSheets(data: AppData): SheetsPayload {
     { clave: 'deletedItemIds', valor: deletedIds.join(',') },
     { clave: 'routesUpdatedAt', valor: data.settings.routesUpdatedAt || '' },
     { clave: 'areas', valor: areasList.join(', ') },
+    { clave: 'tipos', valor: sanitizeCustomTypes(data.settings.customTypes || []).join(', ') },
     { clave: 'areasUpdatedAt', valor: data.settings.areasUpdatedAt || '' },
     {
       clave: 'subcategorias',
@@ -436,6 +440,8 @@ export function deserializeDataFromSheets(
         nextSettings.areas = parsedAreas;
         sheetHadAreasRow = true;
       }
+    } else if (key === 'tipos') {
+      nextSettings.customTypes = sanitizeCustomTypes(parseAreasList(value));
     } else if (key === 'areasUpdatedAt' && value) {
       nextSettings.areasUpdatedAt = value;
     } else if (key === 'subcategorias') {
@@ -632,6 +638,11 @@ export function mergeSyncData(
   const mergedSubcategories = preferLocalAreas
     ? local.settings.subcategoriesByArea ?? remote.settings.subcategoriesByArea ?? {}
     : remote.settings.subcategoriesByArea ?? local.settings.subcategoriesByArea ?? {};
+  const mergedCustomTypes = sanitizeCustomTypes(
+    preferLocalAreas
+      ? local.settings.customTypes ?? remote.settings.customTypes ?? []
+      : remote.settings.customTypes ?? local.settings.customTypes ?? [],
+  );
 
   const localOrderTs = local.settings.orderUpdatedAt || '';
   const remoteOrderTs = remote.settings.orderUpdatedAt || '';
@@ -696,6 +707,7 @@ export function mergeSyncData(
       deletedItemIds,
       routesUpdatedAt,
       areas: mergedAreas,
+      customTypes: mergedCustomTypes,
       areasUpdatedAt,
       subcategoriesByArea: mergedSubcategories,
       itemOrder: mergedOrder,

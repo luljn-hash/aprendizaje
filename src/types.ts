@@ -1,4 +1,5 @@
-export type ItemType = 'libro' | 'poema' | 'idioma' | 'danza' | 'cuerpo' | 'otro';
+export type BuiltInItemType = 'libro' | 'poema' | 'idioma' | 'danza' | 'cuerpo' | 'otro';
+export type ItemType = BuiltInItemType | (string & {});
 
 export type ItemStatus =
   | 'sala_espera'
@@ -121,8 +122,9 @@ export interface AppSettings {
   deletedItemIds?: string[]; // tombstones so deleted items stay deleted on Sheets sync
   routesUpdatedAt?: string; // ISO timestamp for last route edit
   areas?: string[]; // customizable categories (synced with Ajustes sheet)
+  customTypes?: string[]; // user-added learning types (synced with Ajustes sheet `tipos`)
   subcategoriesByArea?: Record<string, string[]>; // custom subcategories per category
-  areasUpdatedAt?: string; // ISO timestamp for last local category/subcategory edit
+  areasUpdatedAt?: string; // ISO timestamp for last local category/subcategory/type edit
   itemOrder?: string[]; // priority-ordered item IDs (synced via Ajustes)
   orderUpdatedAt?: string; // ISO timestamp for last priority reorder
   mediaOrder?: string[]; // priority-ordered IDs for Libros y Películas (synced via Ajustes)
@@ -150,7 +152,7 @@ export type ActiveTab =
   | 'libros'
   | 'peliculas';
 
-export const ITEM_TYPES: { value: ItemType; label: string }[] = [
+export const ITEM_TYPES: { value: BuiltInItemType; label: string }[] = [
   { value: 'libro', label: 'Libro' },
   { value: 'poema', label: 'Poema' },
   { value: 'idioma', label: 'Idioma' },

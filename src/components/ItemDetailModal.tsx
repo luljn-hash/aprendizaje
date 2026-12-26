@@ -1,10 +1,9 @@
-import React, { useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Check, ExternalLink, Pause, Play, Trash2, X } from 'lucide-react';
 import {
   DEFAULT_AREAS,
   DIFFICULTY_LABELS,
   type DifficultyLevel,
-  ITEM_TYPES,
   type ItemType,
   type LearningItem,
   REVIEW_INTERVALS,
@@ -20,19 +19,32 @@ import {
   getStagesForMode,
   stageIndexToProgress,
 } from '../utils/progressStages';
+import { type TypeOption } from '../utils/categories';
 import { buildSafeHref } from '../utils/mediaLibrary';
+import { InlineCreatableSelect } from './InlineCreatableSelect';
+
+type CreateDestination = 'sala_espera' | 'pausado' | 'activo';
 
 interface ItemDetailModalProps {
+  mode?: 'edit' | 'create';
   item: LearningItem;
   existingAreas: string[];
+  typeOptions: TypeOption[];
   suggestedSubcategories?: string[];
+  getSuggestedSubcategories?: (area: string) => string[];
+  hasAutoCategory?: boolean;
+  activeCount?: number;
+  activeLimit?: number;
   today: string;
   onClose: () => void;
-  onUpdate: (updated: LearningItem) => void;
-  onDelete: (itemId: string) => void;
-  onRequestActivate: (item: LearningItem) => void;
-  onMarkComplete: (item: LearningItem) => void;
-  onPause: (itemId: string) => void;
+  onCreateArea: (rawName: string) => string;
+  onCreateType: (rawLabel: string) => ItemType;
+  onUpdate?: (updated: LearningItem) => void;
+  onCreate?: (item: LearningItem, destination: CreateDestination) => void;
+  onDelete?: (itemId: string) => void;
+  onRequestActivate?: (item: LearningItem) => void;
+  onMarkComplete?: (item: LearningItem) => void;
+  onPause?: (itemId: string) => void;
 }
 
 const RATING_LABEL = {
@@ -42,37 +54,96 @@ const RATING_LABEL = {
 } as const;
 
 export function ItemDetailModal({
+  mode = 'edit',
   item,
   existingAreas,
+  typeOptions,
   suggestedSubcategories = [],
+  getSuggestedSubcategories,
+  hasAutoCategory = false,
+  activeCount = 0,
+  activeLimit = 5,
   today,
   onClose,
+  onCreateArea,
+  onCreateType,
   onUpdate,
+  onCreate,
   onDelete,
   onRequestActivate,
   onMarkComplete,
   onPause,
 }: ItemDetailModalProps) {
+  const isCreate = mode === 'create';
   const [draft, setDraft] = useState<LearningItem>({ ...item });
+  const [destination, setDestination] = useState<CreateDestination>(
+    item.status === 'activo' || item.status === 'pausado' ? item.status : 'sala_espera',
+  );
+  const [titleError, setTitleError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const titleInputRef = useRef<HTMLInputElement>(null);
 
-  const baseAreas = existingAreas.length > 0 ? existingAreas : DEFAULT_AREAS;
-  const allAreas = Array.from(new Set([...baseAreas, item.area].filter(Boolean)));
+  const allAreas = useMemo(() => {
+    const base = existingAreas.length > 0 ? existingAreas : DEFAULT_AREAS;
+    return Array.from(new Set([...base, item.area, draft.area].filter(Boolean)));
+  }, [existingAreas, item.area, draft.area]);
+
+  const areaOptions = useMemo(
+    () => allAreas.map((a) => ({ value: a, label: a })),
+    [allAreas],
+  );
+
+  const resolvedTypeOptions = useMemo(() => {
+    if (typeOptions.some((t) => t.value === draft.type)) return typeOptions;
+    const fallbackLabel = draft.type.replace(/[_-]+/g, ' ').trim();
+    return [
+      ...typeOptions,
+      {
+        value: draft.type,
+        label: fallbackLabel
+          ? fallbackLabel.charAt(0).toUpperCase() + fallbackLabel.slice(1)
+          : 'Otro',
+        isCustom: true,
+      },
+    ];
+  }, [typeOptions, draft.type]);
+
+  const activeSuggestions = useMemo(
+    () =>
+      getSuggestedSubcategories
+        ? getSuggestedSubcategories(draft.area)
+        : suggestedSubcategories,
+    [getSuggestedSubcategories, draft.area, suggestedSubcategories],
+  );
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanedTitle = draft.title.trim();
+    if (isCreate && !cleanedTitle) {
+      setTitleError('Escribe un título breve para guardarlo.');
+      titleInputRef.current?.focus();
+      return;
+    }
+
     const nextProgress =
       draft.type === 'libro' && draft.totalPages && draft.totalPages > 0
         ? calculateBookProgress(draft.currentPage, draft.totalPages)
         : draft.progress;
-    onUpdate({
+
+    const prepared: LearningItem = {
       ...draft,
-      title: draft.title.trim() || item.title,
+      title: cleanedTitle || item.title,
       subcategory: (draft.subcategory || '').trim() || undefined,
       link: (draft.link || '').trim() || undefined,
       progress: Math.max(0, Math.min(100, nextProgress)),
-    });
-    onClose();
+    };
+
+    if (isCreate) {
+      onCreate?.(prepared, destination);
+    } else {
+      onUpdate?.(prepared);
+      onClose();
+    }
   };
 
   const statusText = {
@@ -84,7 +155,7 @@ export function ItemDetailModal({
   }[item.status];
 
   const waitingDaysLeft =
-    item.status === 'sala_espera' ? getWaitingDaysLeft(item, today) : 0;
+    !isCreate && item.status === 'sala_espera' ? getWaitingDaysLeft(item, today) : 0;
 
   return (
     <div
@@ -100,72 +171,149 @@ export function ItemDetailModal({
         <div className="mb-5 flex items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-xs text-[#5A6270] dark:text-[#9CA3AF]">
-              {statusText} · Creado el {formatShortDateEs(item.createdAt)}
+              {isCreate ? (
+                <>
+                  Nuevo elemento
+                  {hasAutoCategory ? (
+                    <>
+                      {' · '}
+                      Categoría abierta:{' '}
+                      <span className="font-medium text-[#1F7A6C] dark:text-[#4FB3A2]">
+                        {draft.area}
+                        {(draft.subcategory || '').trim()
+                          ? ` · ${(draft.subcategory || '').trim()}`
+                          : ''}
+                      </span>
+                    </>
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  {statusText} · Creado el {formatShortDateEs(item.createdAt)}
+                </>
+              )}
             </p>
-            <h2 id="detail-title" className="mt-1 font-display text-2xl font-medium leading-snug tracking-tight">
-              {item.title}
+            <h2
+              id="detail-title"
+              className="mt-1 font-display text-2xl font-medium leading-snug tracking-tight"
+            >
+              {isCreate ? draft.title.trim() || 'Nuevo elemento' : item.title}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Cerrar detalle"
+            aria-label={isCreate ? 'Cerrar nuevo elemento' : 'Cerrar detalle'}
             className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl text-[#5A6270] transition-colors hover:bg-black/5 dark:text-[#9CA3AF] dark:hover:bg-white/5"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        {/* Quick state actions */}
-        <div className="mb-6 flex flex-wrap items-center gap-2 border-b border-[#E4E7EC] pb-5 dark:border-[#252A35]">
-          {item.status === 'activo' && (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  onMarkComplete(draft);
-                  onClose();
-                }}
-                className="flex min-h-[44px] items-center gap-2 rounded-xl bg-[#1F7A6C] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#196358] dark:bg-[#4FB3A2] dark:text-[#0C1214] dark:hover:bg-[#5FC4B3]"
-              >
-                <Check className="h-4 w-4" />
-                Marcar terminado
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onPause(item.id);
-                  onClose();
-                }}
-                className="flex min-h-[44px] items-center gap-2 rounded-xl border border-[#D4D9E1] px-4 text-sm font-medium transition-colors hover:bg-black/5 dark:border-[#2D3340] dark:hover:bg-white/5"
-              >
-                <Pause className="h-4 w-4" />
-                Pausar sin culpa
-              </button>
-            </>
-          )}
-          {(item.status === 'pausado' ||
-            (item.status === 'sala_espera' && waitingDaysLeft === 0)) && (
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onRequestActivate(item);
-              }}
-              className="flex min-h-[44px] items-center gap-2 rounded-xl bg-[#1F7A6C] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#196358] dark:bg-[#4FB3A2] dark:text-[#0C1214] dark:hover:bg-[#5FC4B3]"
-            >
-              <Play className="h-4 w-4" />
-              Activar con compromiso
-            </button>
-          )}
-          {item.status === 'sala_espera' && waitingDaysLeft > 0 && (
-            <p className="text-sm text-[#9E661D] dark:text-[#DFAB66]">
-              Reposando en sala de espera:{' '}
-              <span className="font-mono tabular-nums">
-                {waitingDaysLeft === 1 ? 'falta 1 día' : `faltan ${waitingDaysLeft} días`}
-              </span>{' '}
-              antes de poder activarlo.
-            </p>
+        {/* Create destination selector OR Edit quick state actions */}
+        <div className="mb-6 border-b border-[#E4E7EC] pb-5 dark:border-[#252A35]">
+          {isCreate ? (
+            <div className="space-y-2">
+              <div className="grid grid-cols-3 gap-2 text-sm">
+                <button
+                  type="button"
+                  onClick={() => setDestination('activo')}
+                  aria-pressed={destination === 'activo'}
+                  className={`min-h-[42px] rounded-xl border px-2 text-xs font-medium whitespace-nowrap transition-colors ${
+                    destination === 'activo'
+                      ? 'border-[#1F7A6C] bg-[#1F7A6C]/10 text-[#1F7A6C] dark:border-[#4FB3A2] dark:bg-[#4FB3A2]/15 dark:text-[#4FB3A2]'
+                      : 'border-[#E4E7EC] text-[#5A6270] hover:bg-black/5 dark:border-[#252A35] dark:text-[#9CA3AF] dark:hover:bg-white/5'
+                  }`}
+                >
+                  Activo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDestination('sala_espera')}
+                  aria-pressed={destination === 'sala_espera'}
+                  className={`min-h-[42px] rounded-xl border px-2 text-xs font-medium whitespace-nowrap transition-colors ${
+                    destination === 'sala_espera'
+                      ? 'border-[#1F7A6C] bg-[#1F7A6C]/10 text-[#1F7A6C] dark:border-[#4FB3A2] dark:bg-[#4FB3A2]/15 dark:text-[#4FB3A2]'
+                      : 'border-[#E4E7EC] text-[#5A6270] hover:bg-black/5 dark:border-[#252A35] dark:text-[#9CA3AF] dark:hover:bg-white/5'
+                  }`}
+                >
+                  Espera (7d)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDestination('pausado')}
+                  aria-pressed={destination === 'pausado'}
+                  className={`min-h-[42px] rounded-xl border px-2 text-xs font-medium whitespace-nowrap transition-colors ${
+                    destination === 'pausado'
+                      ? 'border-[#1F7A6C] bg-[#1F7A6C]/10 text-[#1F7A6C] dark:border-[#4FB3A2] dark:bg-[#4FB3A2]/15 dark:text-[#4FB3A2]'
+                      : 'border-[#E4E7EC] text-[#5A6270] hover:bg-black/5 dark:border-[#252A35] dark:text-[#9CA3AF] dark:hover:bg-white/5'
+                  }`}
+                >
+                  Estantería
+                </button>
+              </div>
+              <p className="text-xs text-[#5A6270] dark:text-[#9CA3AF]">
+                {destination === 'sala_espera'
+                  ? 'Esperará 7 días antes de activarse.'
+                  : destination === 'activo'
+                    ? activeCount >= activeLimit
+                      ? `Entrará directo a activos (llevas ${activeCount}/${activeLimit}).`
+                      : 'Entrará directo a tus cosas activas.'
+                    : 'Entrará pausado en tu estantería.'}
+              </p>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              {item.status === 'activo' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onMarkComplete?.(draft);
+                      onClose();
+                    }}
+                    className="flex min-h-[44px] items-center gap-2 rounded-xl bg-[#1F7A6C] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#196358] dark:bg-[#4FB3A2] dark:text-[#0C1214] dark:hover:bg-[#5FC4B3]"
+                  >
+                    <Check className="h-4 w-4" />
+                    Marcar terminado
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onPause?.(item.id);
+                      onClose();
+                    }}
+                    className="flex min-h-[44px] items-center gap-2 rounded-xl border border-[#D4D9E1] px-4 text-sm font-medium transition-colors hover:bg-black/5 dark:border-[#2D3340] dark:hover:bg-white/5"
+                  >
+                    <Pause className="h-4 w-4" />
+                    Pausar sin culpa
+                  </button>
+                </>
+              )}
+              {(item.status === 'pausado' ||
+                (item.status === 'sala_espera' && waitingDaysLeft === 0)) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onRequestActivate?.(item);
+                  }}
+                  className="flex min-h-[44px] items-center gap-2 rounded-xl bg-[#1F7A6C] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#196358] dark:bg-[#4FB3A2] dark:text-[#0C1214] dark:hover:bg-[#5FC4B3]"
+                >
+                  <Play className="h-4 w-4" />
+                  Activar con compromiso
+                </button>
+              )}
+              {item.status === 'sala_espera' && waitingDaysLeft > 0 && (
+                <p className="text-sm text-[#9E661D] dark:text-[#DFAB66]">
+                  Reposando en sala de espera:{' '}
+                  <span className="font-mono tabular-nums">
+                    {waitingDaysLeft === 1 ? 'falta 1 día' : `faltan ${waitingDaysLeft} días`}
+                  </span>{' '}
+                  antes de poder activarlo.
+                </p>
+              )}
+            </div>
           )}
         </div>
 
@@ -175,49 +323,72 @@ export function ItemDetailModal({
               Título
             </label>
             <input
+              ref={titleInputRef}
               id="det-title"
               type="text"
+              autoFocus={isCreate}
               value={draft.title}
-              onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+              onChange={(e) => {
+                setDraft({ ...draft, title: e.target.value });
+                if (titleError) setTitleError('');
+              }}
+              placeholder={isCreate ? 'Ej. Poema de Pessoa, libro nuevo...' : undefined}
               className="min-h-[44px] w-full rounded-xl border border-[#D4D9E1] bg-[#F6F7F8] px-3.5 text-base outline-none focus:border-[#1F7A6C] dark:border-[#2D3340] dark:bg-[#0F1115] dark:focus:border-[#4FB3A2]"
+            />
+            {titleError && (
+              <p className="mt-1.5 text-sm text-[#B04444] dark:text-[#E08686]">{titleError}</p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <InlineCreatableSelect
+              id="det-area"
+              label="Área"
+              value={draft.area}
+              options={areaOptions}
+              addButtonText="Nueva"
+              addOptionLabel="＋ Nueva área…"
+              placeholder="Ej. Filosofía, Cocina..."
+              onChange={(nextArea) => setDraft((prev) => ({ ...prev, area: nextArea }))}
+              onCreate={onCreateArea}
+            />
+            <InlineCreatableSelect
+              id="det-type"
+              label="Tipo"
+              value={draft.type}
+              options={resolvedTypeOptions.map((t) => ({ value: t.value, label: t.label }))}
+              addButtonText="Nuevo"
+              addOptionLabel="＋ Nuevo tipo…"
+              placeholder="Ej. Ensayo, Podcast..."
+              onChange={(nextType) => setDraft((prev) => ({ ...prev, type: nextType }))}
+              onCreate={onCreateType}
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor="det-area" className="mb-1 block text-sm font-medium">
-                Área
+              <label htmlFor="det-subcat" className="mb-1 block text-sm font-medium">
+                Subcategoría{' '}
+                <span className="font-normal text-[#5A6270] dark:text-[#9CA3AF]">(opcional)</span>
               </label>
-              <select
-                id="det-area"
-                value={draft.area}
-                onChange={(e) => setDraft({ ...draft, area: e.target.value })}
-                className="min-h-[44px] w-full rounded-xl border border-[#D4D9E1] bg-[#F6F7F8] px-3 text-sm outline-none focus:border-[#1F7A6C] dark:border-[#2D3340] dark:bg-[#0F1115] dark:focus:border-[#4FB3A2]"
-              >
-                {allAreas.map((a) => (
-                  <option key={a} value={a}>
-                    {a}
-                  </option>
-                ))}
-              </select>
+              <input
+                id="det-subcat"
+                type="text"
+                list="subcat-suggestions"
+                value={draft.subcategory || ''}
+                onChange={(e) => setDraft({ ...draft, subcategory: e.target.value })}
+                placeholder="Ej. Poemas, Clases..."
+                className="min-h-[44px] w-full rounded-xl border border-[#D4D9E1] bg-[#F6F7F8] px-3.5 text-sm outline-none focus:border-[#1F7A6C] dark:border-[#2D3340] dark:bg-[#0F1115] dark:focus:border-[#4FB3A2]"
+              />
+              {activeSuggestions.length > 0 && (
+                <datalist id="subcat-suggestions">
+                  {activeSuggestions.map((s) => (
+                    <option key={s} value={s} />
+                  ))}
+                </datalist>
+              )}
             </div>
-            <div>
-              <label htmlFor="det-type" className="mb-1 block text-sm font-medium">
-                Tipo
-              </label>
-              <select
-                id="det-type"
-                value={draft.type}
-                onChange={(e) => setDraft({ ...draft, type: e.target.value as ItemType })}
-                className="min-h-[44px] w-full rounded-xl border border-[#D4D9E1] bg-[#F6F7F8] px-3 text-sm outline-none focus:border-[#1F7A6C] dark:border-[#2D3340] dark:bg-[#0F1115] dark:focus:border-[#4FB3A2]"
-              >
-                {ITEM_TYPES.map((t) => (
-                  <option key={t.value} value={t.value}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+
             <div>
               <label htmlFor="det-diff" className="mb-1 block text-sm font-medium">
                 Dificultad
@@ -237,28 +408,6 @@ export function ItemDetailModal({
                 ))}
               </select>
             </div>
-          </div>
-
-          <div>
-            <label htmlFor="det-subcat" className="mb-1 block text-sm font-medium">
-              Subcategoría <span className="font-normal text-[#5A6270] dark:text-[#9CA3AF]">(opcional)</span>
-            </label>
-            <input
-              id="det-subcat"
-              type="text"
-              list="subcat-suggestions"
-              value={draft.subcategory || ''}
-              onChange={(e) => setDraft({ ...draft, subcategory: e.target.value })}
-              placeholder="Ej. Poemas, Clases, Contemporáneo, Novela..."
-              className="min-h-[44px] w-full rounded-xl border border-[#D4D9E1] bg-[#F6F7F8] px-3.5 text-sm outline-none focus:border-[#1F7A6C] dark:border-[#2D3340] dark:bg-[#0F1115] dark:focus:border-[#4FB3A2]"
-            />
-            {suggestedSubcategories.length > 0 && (
-              <datalist id="subcat-suggestions">
-                {suggestedSubcategories.map((s) => (
-                  <option key={s} value={s} />
-                ))}
-              </datalist>
-            )}
           </div>
 
           {draft.type === 'libro' ? (
@@ -306,9 +455,9 @@ export function ItemDetailModal({
             </div>
           ) : (
             (() => {
-              const mode = getEffectiveLearningMode(draft);
-              const stages = getStagesForMode(mode);
-              const currentStage = getProgressStage(draft.progress, mode);
+              const learnMode = getEffectiveLearningMode(draft);
+              const stages = getStagesForMode(learnMode);
+              const currentStage = getProgressStage(draft.progress, learnMode);
               return (
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -322,10 +471,10 @@ export function ItemDetailModal({
                     >
                       <button
                         type="button"
-                        aria-pressed={mode === 'cognitivo'}
+                        aria-pressed={learnMode === 'cognitivo'}
                         onClick={() => setDraft({ ...draft, learningMode: 'cognitivo' })}
                         className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                          mode === 'cognitivo'
+                          learnMode === 'cognitivo'
                             ? 'bg-white text-[#181B22] shadow-xs dark:bg-[#232833] dark:text-[#4FB3A2]'
                             : 'text-[#5A6270] hover:text-[#181B22] dark:text-[#9CA3AF] dark:hover:text-white'
                         }`}
@@ -334,10 +483,10 @@ export function ItemDetailModal({
                       </button>
                       <button
                         type="button"
-                        aria-pressed={mode === 'corporal'}
+                        aria-pressed={learnMode === 'corporal'}
                         onClick={() => setDraft({ ...draft, learningMode: 'corporal' })}
                         className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                          mode === 'corporal'
+                          learnMode === 'corporal'
                             ? 'bg-white text-[#181B22] shadow-xs dark:bg-[#232833] dark:text-[#4FB3A2]'
                             : 'text-[#5A6270] hover:text-[#181B22] dark:text-[#9CA3AF] dark:hover:text-white'
                         }`}
@@ -372,7 +521,7 @@ export function ItemDetailModal({
                     }
                     className="w-full cursor-pointer accent-[#1F7A6C] dark:accent-[#4FB3A2]"
                   />
-                  <div className="grid grid-cols-5 gap-1 pt-0.5">
+                  <div className="flex flex-wrap justify-center gap-1 pt-0.5 sm:grid sm:grid-cols-5 sm:gap-1">
                     {stages.map((stage) => {
                       const isSelected = stage.index === currentStage.index;
                       return (
@@ -381,7 +530,7 @@ export function ItemDetailModal({
                           type="button"
                           onClick={() => setDraft({ ...draft, progress: stage.value })}
                           aria-pressed={isSelected}
-                          className={`rounded-lg px-1 py-1.5 text-center text-[10px] leading-tight transition-colors sm:text-[11px] ${
+                          className={`rounded-lg px-2 py-1.5 text-center text-[11px] leading-tight transition-colors sm:px-1 ${
                             isSelected
                               ? 'bg-[#1F7A6C]/12 font-semibold text-[#1F7A6C] dark:bg-[#4FB3A2]/15 dark:text-[#4FB3A2]'
                               : 'text-[#5A6270] hover:bg-black/5 hover:text-[#181B22] dark:text-[#9CA3AF] dark:hover:bg-white/5 dark:hover:text-white'
@@ -490,11 +639,12 @@ export function ItemDetailModal({
               rows={3}
               value={draft.notes}
               onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
+              placeholder={isCreate ? 'Alguna idea rápida, recordatorio o contexto...' : undefined}
               className="w-full rounded-xl border border-[#D4D9E1] bg-[#F6F7F8] p-3.5 text-sm leading-relaxed outline-none focus:border-[#1F7A6C] dark:border-[#2D3340] dark:bg-[#0F1115] dark:focus:border-[#4FB3A2]"
             />
           </div>
 
-          {(item.completedAt || item.reviewHistory.length > 0) && (
+          {!isCreate && (item.completedAt || item.reviewHistory.length > 0) && (
             <div className="rounded-2xl border border-[#E4E7EC] p-4 dark:border-[#252A35]">
               <p className="text-sm font-medium">Historial de repasos</p>
               <p className="mt-0.5 text-xs text-[#5A6270] dark:text-[#9CA3AF]">
@@ -526,37 +676,42 @@ export function ItemDetailModal({
             </div>
           )}
 
-          <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">
-            {!confirmDelete ? (
-              <button
-                type="button"
-                onClick={() => setConfirmDelete(true)}
-                className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-3 text-sm text-[#B04444] transition-colors hover:bg-[#B04444]/10 dark:text-[#E08686] dark:hover:bg-[#E08686]/10"
-              >
-                <Trash2 className="h-4 w-4" />
-                Soltar y eliminar
-              </button>
-            ) : (
-              <div className="flex items-center gap-2">
+          <div
+            className={`flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:items-center ${
+              isCreate ? 'sm:justify-end' : 'sm:justify-between'
+            }`}
+          >
+            {!isCreate &&
+              (!confirmDelete ? (
                 <button
                   type="button"
-                  onClick={() => {
-                    onDelete(item.id);
-                    onClose();
-                  }}
-                  className="min-h-[44px] rounded-xl bg-[#B04444] px-3.5 text-sm font-medium text-white dark:bg-[#E08686] dark:text-[#181212]"
+                  onClick={() => setConfirmDelete(true)}
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-3 text-sm text-[#B04444] transition-colors hover:bg-[#B04444]/10 dark:text-[#E08686] dark:hover:bg-[#E08686]/10"
                 >
-                  Confirmar
+                  <Trash2 className="h-4 w-4" />
+                  Soltar y eliminar
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(false)}
-                  className="min-h-[44px] rounded-xl px-3 text-sm text-[#5A6270] dark:text-[#9CA3AF]"
-                >
-                  Cancelar
-                </button>
-              </div>
-            )}
+              ) : (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onDelete?.(item.id);
+                      onClose();
+                    }}
+                    className="min-h-[44px] rounded-xl bg-[#B04444] px-3.5 text-sm font-medium text-white dark:bg-[#E08686] dark:text-[#181212]"
+                  >
+                    Confirmar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(false)}
+                    className="min-h-[44px] rounded-xl px-3 text-sm text-[#5A6270] dark:text-[#9CA3AF]"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              ))}
 
             <div className="flex items-center gap-3">
               <button
@@ -570,7 +725,7 @@ export function ItemDetailModal({
                 type="submit"
                 className="min-h-[48px] flex-1 rounded-xl bg-[#1F7A6C] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#196358] sm:flex-none dark:bg-[#4FB3A2] dark:text-[#0C1214] dark:hover:bg-[#5FC4B3]"
               >
-                Guardar cambios
+                {isCreate ? 'Guardar' : 'Guardar cambios'}
               </button>
             </div>
           </div>

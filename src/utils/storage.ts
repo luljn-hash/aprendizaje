@@ -35,6 +35,9 @@ export function loadAppData(): AppData {
           Array.isArray(parsed.settings?.areas) && parsed.settings.areas.length > 0
             ? parsed.settings.areas
             : [...DEFAULT_AREAS],
+        customTypes: Array.isArray(parsed.settings?.customTypes)
+          ? parsed.settings.customTypes.filter((t): t is string => typeof t === 'string')
+          : [],
         subcategoriesByArea:
           parsed.settings?.subcategoriesByArea &&
           typeof parsed.settings.subcategoriesByArea === 'object'

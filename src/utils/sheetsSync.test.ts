@@ -256,3 +256,33 @@ test('enlaces_items round-trip through Google Sheets Ajustes tab', () => {
   const danza = restored.items.find((i) => i.id === 'seed-danza-active');
   assert.equal(danza?.link, 'https://ejemplo.com/clase-piso');
 });
+
+test('custom types (`tipos`) round-trip in Ajustes and preserve custom item types from Sheets', () => {
+  const local = buildSeedData('2026-12-26');
+  local.settings.customTypes = ['Podcast', 'Ensayo'];
+  local.settings.areasUpdatedAt = '2026-12-26T10:00:00.000Z';
+  local.items = local.items.map((i) =>
+    i.id === 'seed-danza-active' ? { ...i, type: 'ensayo' } : i,
+  );
+
+  const serialized = serializeDataForSheets(local);
+  const tiposRow = serialized.ajustes?.find((r) => r.clave === 'tipos');
+  assert.equal(tiposRow?.valor, 'Podcast, Ensayo');
+
+  const restored = deserializeDataFromSheets(serialized, local.settings);
+  assert.deepEqual(restored.settings.customTypes, ['Podcast', 'Ensayo']);
+  assert.equal(restored.items.find((i) => i.id === 'seed-danza-active')?.type, 'ensayo');
+
+  // Hand-edit in Google Sheets wins when timestamp is unchanged
+  const editedRemote = deserializeDataFromSheets(
+    {
+      ...serialized,
+      ajustes: serialized.ajustes?.map((r) =>
+        r.clave === 'tipos' ? { ...r, valor: 'Podcast, Ensayo, Taller' } : r,
+      ),
+    },
+    local.settings,
+  );
+  const merged = mergeSyncData(local, editedRemote);
+  assert.deepEqual(merged.settings.customTypes, ['Podcast', 'Ensayo', 'Taller']);
+});
